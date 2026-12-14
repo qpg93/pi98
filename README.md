@@ -4,6 +4,18 @@ A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines
 
 The first release candidate supports text chat with a compatible model endpoint. It does not yet read or edit project files, run build commands, or implement Pi's sessions or extensions.
 
+## Build on CentOS 6 from one file
+
+Save the `-source.sh` asset from [GitHub Releases](https://github.com/qpg93/pi98/releases) as `pi98-source.sh` in a writable directory. Then run:
+
+```sh
+sh -n pi98-source.sh
+sh pi98-source.sh
+./pi98 --version
+```
+
+The script uses the local `g++` (or the executable specified by `CXX`) and standard Linux utilities. It does not need Make, Python, root, or a network connection. It leaves `./pi98` in the current directory without installing it or overwriting an existing file. Use `./pi98` instead of `./build/pi98` in the examples below. The prebuilt executable is for the documented modern Linux runner, not CentOS 6.
+
 ## Build from a checkout
 
 You need `g++` and GNU Make. The build does not download dependencies. Chat uses the system `curl` and requires Linux `/proc` with `/proc/self/fd` available.
@@ -14,7 +26,7 @@ make
 make test
 ```
 
-`make test` runs offline smoke tests with POSIX `sh`. On a development machine with Python 3, `make test-integration` also exercises a real curl process against a loopback HTTP fixture.
+`make test` runs offline smoke tests with POSIX `sh`. On a development machine with Python 3, `make test-integration` exercises a real curl process against a loopback HTTP fixture, `make bundle` generates `dist/pi98-source.sh`, and `make test-bundle` tests a copy of that script outside the checkout.
 
 ## Reuse Pi's model configuration
 

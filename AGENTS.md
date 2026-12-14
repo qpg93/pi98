@@ -8,7 +8,7 @@ Use English for filenames and all human-readable text in the repository, includi
 
 ## Build and verify
 
-- `make` builds `build/pi98`; `make test` runs the offline smoke tests. On a development machine, `make test-integration` uses Python 3 to test curl against a loopback fixture.
+- `make` builds `build/pi98`; `make test` runs the offline smoke tests. On a development machine, `make test-integration` uses Python 3 to test curl against a loopback fixture. `make bundle` generates the source script, and `make test-bundle` verifies that it works outside the checkout.
 - Use ISO C++98 and POSIX APIs available on CentOS 6. Do not require newer C++ standards, GNU extensions in C++ code, package managers, or build-time downloads. Avoid non-POSIX features in shell scripts.
 - Add offline tests for behavior changes. Use synthetic or redacted fixtures for model responses; never require an API key or live service in the default test suite.
 - Strict builds with modern GCC and Clang are useful but do not prove GCC 4.4.7 or CentOS 6 compatibility. Report which environments were actually tested.

@@ -44,7 +44,7 @@ sh pi98-source.sh
 
 ### 2. Tagged GitHub releases
 
-1. Trigger a release workflow for release candidate tags such as `v0.1.0-rc.1` and, after legacy verification, stable tags such as `v0.1.0`. Generate the source bundle and build the executable from that bundle. Both must report the tag version (without the `v`) through `--version`.
+1. Initially trigger the release workflow only for release candidate tags such as `v0.1.0-rc.1`. Add stable tag support only after legacy verification. Generate the source bundle and build the executable from that bundle. Both must report the tag version (without the `v`) through `--version`.
 2. Rerun offline tests against both release artifacts and generate checksums using their final asset names. Publish only if the tests pass. Keep build and test jobs read-only; grant `contents: write` only to the publishing job.
 3. Add the text-copy instructions, build prerequisites, and tested platform to the release notes. Keep the source bundle prominent for CentOS 6 users. Verify that the published files match `SHA256SUMS`.
 

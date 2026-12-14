@@ -1,0 +1,80 @@
+name: Publish release candidate
+
+on:
+  push:
+    tags: ['v*-rc.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build, test, and package the tag
+        env:
+          CXX: g++
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            printf '%s\n' 'Invalid release candidate tag' >&2
+            exit 1
+          fi
+          version="${tag#v}"
+          make test test-integration test-bundle VERSION="$version"
+          sandbox=$(mktemp -d)
+          trap 'rm -rf "$sandbox"' EXIT
+          cp dist/pi98-source.sh "$sandbox/pi98-source.sh"
+          (cd "$sandbox" && sh pi98-source.sh)
+          test "$("$sandbox/pi98" --version)" = "pi98 $version"
+          sh tests/smoke.sh "$sandbox/pi98"
+          python3 tests/integration.py "$sandbox/pi98"
+          mkdir -p "$sandbox/package" release-assets
+          cp "$sandbox/pi98" "$sandbox/package/pi98"
+          chmod 755 "$sandbox/package/pi98"
+          cp README.md "$sandbox/package/README.md"
+          cp third_party/picojson/LICENSE "$sandbox/package/picojson-LICENSE.txt"
+          cp dist/pi98-source.sh "release-assets/pi98-$tag-source.sh"
+          tar -C "$sandbox/package" -czf "release-assets/pi98-$tag-linux-x86_64.tar.gz" pi98 README.md picojson-LICENSE.txt
+          cd release-assets
+          sha256sum "pi98-$tag-source.sh" "pi98-$tag-linux-x86_64.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: release-assets/
+          if-no-files-found: error
+
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: package
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Verify assets and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          The first Pi98 release candidate supports text chat through explicitly configured Pi `openai-completions` providers. It reads `models.json` and `settings.json` from `~/.pi/agent`; it does not support Pi OAuth, its built-in model catalog, or project tools.
+
+          **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
+
+          The prebuilt x86-64 executable was built and tested on the Ubuntu 24.04 runner. Use the source bundle on CentOS 6. GCC 4.4.7 and CentOS 6 host testing are still pending.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "Pi98 $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/pi98-release.md"
