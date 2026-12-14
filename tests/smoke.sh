@@ -14,9 +14,6 @@ case "$help" in
     *) fail 'missing usage text' ;;
 esac
 
-output=$("$bin") || fail 'running without arguments should succeed'
-[ "$output" = "$help" ] || fail 'running without arguments should show help'
-
 version=$("$bin" --version) || fail '--version should succeed'
 case "$version" in
     'pi98 '[0-9]*) ;;
@@ -35,5 +32,7 @@ expect_usage_error() {
 
 expect_usage_error --unknown
 expect_usage_error --version extra
+expect_usage_error --provider
+expect_usage_error --check-config extra
 
 printf '%s\n' 'CLI smoke tests passed'

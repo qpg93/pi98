@@ -1,0 +1,132 @@
+"""Exercise a real curl process against a loopback-only model fixture."""
+
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve()
+    requests = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            requests.append((self.path, self.headers, payload))
+            prompt = payload['messages'][-1]['content']
+            if prompt == 'fail':
+                self.send_response(401)
+                body = b'private upstream details'
+            elif prompt == 'redirect':
+                self.send_response(307)
+                self.send_header('Location', '/must-not-follow')
+                body = b''
+            elif prompt == 'invalid':
+                self.send_response(200)
+                body = b'{}'
+            else:
+                self.send_response(200)
+                body = json.dumps({'choices': [{'message': {'content': 'fixture answer'}}]}).encode()
+            self.end_headers()
+            self.wfile.write(body)
+
+    with tempfile.TemporaryDirectory() as temp, HTTPServer(('127.0.0.1', 0), Endpoint) as server:
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            home = Path(temp)
+            directory = home / '.pi' / 'agent'
+            directory.mkdir(parents=True)
+            base = f'http://127.0.0.1:{server.server_port}'
+            models = {
+                'providers': {
+                    'unused': {'api': 'not-used'},
+                    'local': {
+                        'api': 'openai-completions', 'baseUrl': base + '/v1/', 'apiKey': '${TEST_KEY}',
+                        'headers': {'X-Test': 'provider', 'X-Extra': '$TEST_EXTRA'},
+                        'models': [{'id': 'first'}, {'id': 'org/second', 'baseUrl': base + '/override',
+                                                     'headers': {'x-test': 'model'}}],
+                    },
+                },
+            }
+            settings = {'defaultProvider': 'local', 'defaultModel': 'org/second', 'theme': 'unused'}
+            settings_file = directory / 'settings.json'
+            settings_file.write_text(json.dumps(settings))
+            models_file = directory / 'models.json'
+            models_file.write_text(json.dumps(models))
+            env = os.environ.copy()
+            env.pop('PI_CODING_AGENT_DIR', None)
+            env.update(HOME=str(home), TEST_KEY='fixture-key', TEST_EXTRA='a "quoted" \\ value')
+
+            def run(*args, input_text='', status=0):
+                execution = subprocess.run(
+                    [str(binary), *args], env=env, input=input_text,
+                    text=True, capture_output=True, timeout=10,
+                )
+                assert execution.returncode == status, execution
+                return execution
+
+            assert 'Configuration OK' in run('--check-config').stdout
+            assert not requests
+            prompt = 'a "quoted" prompt\nwith a second line'
+            assert run(input_text=prompt).stdout == 'fixture answer\n'
+            path, headers, payload = requests[-1]
+            assert path == '/override/chat/completions'
+            assert headers['Authorization'] == 'Bearer fixture-key'
+            assert headers['X-Test'] == 'model'
+            assert headers['X-Extra'] == env['TEST_EXTRA']
+            assert payload == {'model': 'org/second', 'stream': False,
+                               'messages': [{'role': 'user', 'content': prompt}]}
+            run('--agent-dir', str(directory), '--provider', 'local', '--model', 'first', 'override')
+            assert requests[-1][0] == '/v1/chat/completions'
+            assert requests[-1][2]['model'] == 'first'
+            assert requests[-1][1]['X-Test'] == 'provider'
+            failure = run('fail', status=1)
+            assert 'HTTP 401' in failure.stderr and 'private upstream' not in failure.stderr
+            previous_count = len(requests)
+            assert 'HTTP 307' in run('redirect', status=1).stderr
+            assert len(requests) == previous_count + 1
+            assert 'Expected text' in run('invalid', status=1).stderr
+            previous_count = len(requests)
+
+            changed = copy.deepcopy(models)
+            provider = changed['providers']['local']
+            provider['apiKey'] = '!touch ' + str(home / 'unexpected')
+            models_file.write_text(json.dumps(changed))
+            assert 'Credential commands' in run('--check-config', status=1).stderr
+            assert not (home / 'unexpected').exists()
+            provider['apiKey'] = '$UNSET_PI98_FIXTURE_KEY'
+            env.pop('UNSET_PI98_FIXTURE_KEY', None)
+            models_file.write_text(json.dumps(changed))
+            assert 'empty or unset' in run('--check-config', status=1).stderr
+            provider['apiKey'] = 'test\r\nInjected: value'
+            models_file.write_text(json.dumps(changed))
+            assert 'control character' in run('--check-config', status=1).stderr
+            provider['apiKey'] = '$TEST_KEY'
+            provider['api'] = 'openai-responses'
+            models_file.write_text(json.dumps(changed))
+            assert 'Unsupported API' in run('--check-config', status=1).stderr
+            provider['api'] = 'openai-completions'
+            provider['models'][1]['baseUrl'] = 'http://example.invalid/v1'
+            models_file.write_text(json.dumps(changed))
+            assert 'Use HTTPS' in run('--check-config', status=1).stderr
+            models_file.write_text(json.dumps(models) + 'unexpected fixture text')
+            assert 'Invalid JSON' in run('--check-config', status=1).stderr
+            assert len(requests) == previous_count
+        finally:
+            server.shutdown()
+            server_thread.join()
+    print('Loopback integration tests passed')
+
+
+if __name__ == '__main__':
+    main()

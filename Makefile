@@ -1,16 +1,22 @@
 CXX ?= g++
 CXXFLAGS ?= -O2
+STRICT_CXXFLAGS := -std=c++98 -pedantic-errors -Wall -Wextra
+SOURCES := src/main.cpp src/config.cpp src/transport.cpp
+HEADERS := src/pi98.hpp third_party/picojson/picojson.h
 
-.PHONY: all test clean
+.PHONY: all test test-integration clean
 
 all: build/pi98
 
-build/pi98: src/main.cpp Makefile
+build/pi98: $(SOURCES) $(HEADERS) Makefile
 	mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++98 -pedantic-errors -Wall -Wextra $(LDFLAGS) -o $@ $< $(LDLIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(STRICT_CXXFLAGS) $(LDFLAGS) -o $@ $(SOURCES) $(LDLIBS)
 
 test: build/pi98
 	sh tests/smoke.sh ./build/pi98
+
+test-integration: build/pi98
+	python3 tests/integration.py ./build/pi98
 
 clean:
 	rm -rf build

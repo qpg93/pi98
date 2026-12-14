@@ -1,0 +1,24 @@
+#ifndef PI98_HPP
+#define PI98_HPP
+
+#include <string>
+
+#include "../third_party/picojson/picojson.h"
+
+namespace pi98 {
+
+struct Model {
+    std::string provider;
+    std::string id;
+    std::string url;
+    picojson::object headers;
+};
+
+picojson::value parse_json(const std::string& text, const std::string& label);
+Model load_model(const std::string& dir, const std::string& provider,
+                 const std::string& id);
+std::string complete(const Model& model, const picojson::array& messages);
+
+}
+
+#endif

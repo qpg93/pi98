@@ -1,6 +1,6 @@
 # Working on Pi98
 
-Pi98 is an independent, Pi-inspired coding CLI for legacy Linux. The deployment baseline is CentOS 6 with GCC 4.4.7, local compilation, and no newly installed tools. The existing system `curl` is the planned HTTP transport.
+Pi98 is an independent, Pi-inspired coding CLI for legacy Linux. The deployment baseline is CentOS 6 with GCC 4.4.7, local compilation, and no newly installed tools. Model requests use the existing system `curl`.
 
 ## Repository language
 
@@ -8,7 +8,7 @@ Use English for filenames and all human-readable text in the repository, includi
 
 ## Build and verify
 
-- `make` builds `build/pi98`; `make test` runs the offline smoke tests.
+- `make` builds `build/pi98`; `make test` runs the offline smoke tests. On a development machine, `make test-integration` uses Python 3 to test curl against a loopback fixture.
 - Use ISO C++98 and POSIX APIs available on CentOS 6. Do not require newer C++ standards, GNU extensions in C++ code, package managers, or build-time downloads. Avoid non-POSIX features in shell scripts.
 - Add offline tests for behavior changes. Use synthetic or redacted fixtures for model responses; never require an API key or live service in the default test suite.
 - Strict builds with modern GCC and Clang are useful but do not prove GCC 4.4.7 or CentOS 6 compatibility. Report which environments were actually tested.
