@@ -1,0 +1,5 @@
+/build/
+/.pi/
+.env
+.env.*
+!.env.example
