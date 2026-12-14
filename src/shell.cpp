@@ -1,0 +1,226 @@
+#include "tools.hpp"
+#include "local.hpp"
+
+#include <cerrno>
+#include <poll.h>
+#include <signal.h>
+#include <sstream>
+#include <stdexcept>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace pi98 {
+namespace {
+
+volatile sig_atomic_t interruption = 0;
+
+void interrupt_shell(int signal)
+{
+    interruption = signal;
+}
+
+class SignalScope {
+public:
+    SignalScope() : count_(0)
+    {
+        interruption = 0;
+        struct sigaction action;
+        action.sa_handler = interrupt_shell;
+        action.sa_flags = 0;
+        sigemptyset(&action.sa_mask);
+        for (; count_ < 3; ++count_) {
+            if (sigaction(signals_[count_], &action, &saved_[count_]) != 0) {
+                restore();
+                throw std::runtime_error("Could not install command cancellation handlers");
+            }
+        }
+    }
+    ~SignalScope() { restore(); }
+private:
+    void restore()
+    {
+        while (count_) {
+            --count_;
+            sigaction(signals_[count_], &saved_[count_], 0);
+        }
+    }
+    SignalScope(const SignalScope&);
+    SignalScope& operator=(const SignalScope&);
+    static const int signals_[3];
+    unsigned int count_;
+    struct sigaction saved_[3];
+};
+
+const int SignalScope::signals_[] = {SIGINT, SIGTERM, SIGHUP};
+
+double clock_seconds()
+{
+    struct timespec stamp;
+    if (clock_gettime(CLOCK_MONOTONIC, &stamp) != 0)
+        throw std::runtime_error("Cannot read the monotonic clock");
+    return stamp.tv_sec + stamp.tv_nsec / 1000000000.0;
+}
+
+void start_bash(int out, const std::string& command)
+{
+    Fd input(open("/dev/null", O_RDONLY | O_CLOEXEC));
+    if (setpgid(0, 0) != 0 || input.get() < 0 || dup2(input.get(), STDIN_FILENO) < 0 ||
+        dup2(out, STDOUT_FILENO) < 0 || dup2(out, STDERR_FILENO) < 0)
+        _exit(126);
+    if (out > STDERR_FILENO)
+        close(out);
+    const char* const args[] = {"bash", "--noprofile", "--norc", "-c", command.c_str(), 0};
+    const char* const environment[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", 0};
+    char* argv[sizeof(args) / sizeof(args[0])];
+    char* envp[sizeof(environment) / sizeof(environment[0])];
+    for (std::size_t i = 0; i < sizeof(argv) / sizeof(argv[0]); ++i)
+        argv[i] = const_cast<char*>(args[i]);
+    for (std::size_t i = 0; i < sizeof(envp) / sizeof(envp[0]); ++i)
+        envp[i] = const_cast<char*>(environment[i]);
+    execve("/bin/bash", argv, envp);
+    _exit(127);
+}
+
+class Child {
+public:
+    explicit Child(pid_t pid) : pid_(pid) {}
+    ~Child()
+    {
+        if (pid_ > 0) {
+            kill(-pid_, SIGKILL);
+            kill(pid_, SIGKILL);
+            int status;
+            while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
+        }
+    }
+    void stop_group()
+    {
+        kill(-pid_, SIGKILL);
+        kill(pid_, SIGKILL);
+    }
+    int reap()
+    {
+        int status = 0;
+        pid_t child;
+        do {
+            child = waitpid(pid_, &status, 0);
+        } while (child < 0 && errno == EINTR);
+        pid_ = -1;
+        if (child < 0)
+            throw std::runtime_error("Could not collect the command exit status");
+        return status;
+    }
+private:
+    Child(const Child&);
+    Child& operator=(const Child&);
+    pid_t pid_;
+};
+
+} // namespace
+
+std::string shell_tool(const std::string& command, unsigned int timeout)
+{
+    if (command.empty() || command.size() > 4096)
+        throw std::runtime_error("Expected a nonempty command of at most 4096 bytes");
+    validate_text(command, 4096);
+    std::ostringstream notice;
+    notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
+           << "and send its captured output to the model?\n--- command ---\n"
+           << preview_text(command) << "\n--- end command ---";
+    if (!approve(notice.str()))
+        return "Denied by user; command did not run.";
+    const SignalScope signals;
+    const double deadline = clock_seconds() + timeout;
+    int ends[2];
+    if (pipe(ends) != 0)
+        throw std::runtime_error("Could not capture command output");
+    Fd source(ends[0]), sink(ends[1]);
+    if (fcntl(source.get(), F_SETFL, O_NONBLOCK) != 0)
+        throw std::runtime_error("Could not configure the output pipe");
+    if (interruption)
+        return "Command interrupted before launch.";
+    const pid_t pid = fork();
+    if (pid == 0) {
+        source.reset(-1);
+        start_bash(sink.get(), command);
+    }
+    if (pid < 0)
+        throw std::runtime_error("Could not start bash");
+    Child child(pid);
+    setpgid(pid, pid);
+    sink.reset(-1);
+
+    std::string captured;
+    const std::size_t limit = 32UL * 1024UL;
+    bool truncated = false;
+    bool timed_out = false;
+    bool running = true;
+    bool drained = false;
+    while (running || !drained) {
+        if (interruption)
+            break;
+        if (clock_seconds() >= deadline) {
+            timed_out = true;
+            break;
+        }
+        struct pollfd channel;
+        channel.fd = source.get();
+        channel.events = POLLIN;
+        channel.revents = 0;
+        const int ready = poll(&channel, 1, running ? 100 : 0);
+        if (ready < 0 && errno == EINTR)
+            continue;
+        if (ready < 0)
+            throw std::runtime_error("Could not poll command output");
+        drained = ready == 0;
+        if (ready > 0) {
+            char data[4096];
+            const ssize_t count = read(source.get(), data, sizeof(data));
+            if (count == 0) {
+                source.reset(-1);
+                drained = true;
+            } else if (count > 0) {
+                const std::size_t bytes = static_cast<std::size_t>(count);
+                const std::size_t room = limit - captured.size();
+                captured.append(data, bytes > room ? room : bytes);
+                truncated = truncated || bytes > room;
+            } else if (errno != EAGAIN && errno != EINTR) {
+                throw std::runtime_error("Could not read command output");
+            }
+        }
+        if (running) {
+            siginfo_t info;
+            info.si_pid = 0;
+            if (waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT) != 0) {
+                if (errno == EINTR)
+                    continue;
+                throw std::runtime_error("Could not check command status");
+            }
+            if (info.si_pid) {
+                running = false;
+                child.stop_group();
+                // Drain any bytes written just before the shell exited.
+                drained = source.get() < 0;
+            }
+        }
+    }
+    if (timed_out || interruption)
+        child.stop_group();
+    const int status = child.reap();
+    std::ostringstream summary;
+    if (interruption)
+        summary << "Command interrupted.";
+    else if (timed_out)
+        summary << "Command timed out after " << timeout << " seconds.";
+    else if (WIFEXITED(status))
+        summary << "Exit status: " << WEXITSTATUS(status);
+    else if (WIFSIGNALED(status))
+        summary << "Command terminated by signal " << WTERMSIG(status);
+    summary << "\n" << preview_text(captured);
+    if (truncated)
+        summary << "\n[Output truncated after 32 KiB of command output.]";
+    return summary.str();
+}
+
+} // namespace pi98

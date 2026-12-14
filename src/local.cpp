@@ -104,13 +104,15 @@ std::string read_text(int fd, std::size_t limit, bool single_link)
     return text;
 }
 
-std::string preview_text(const std::string& text)
+static std::string escaped(const std::string& text, bool multiline)
 {
     static const char hex[] = "0123456789abcdef";
     std::string output;
     for (std::size_t i = 0; i < text.size(); ++i) {
         const unsigned char c = text[i];
-        if ((c >= 32 && c < 127) || c == '\n') {
+        if (c == '\\') {
+            output += "\\\\";
+        } else if ((c >= 32 && c < 127) || (multiline && c == '\n')) {
             output += text[i];
         } else {
             output += "\\x";
@@ -120,6 +122,9 @@ std::string preview_text(const std::string& text)
     }
     return output;
 }
+
+std::string preview_text(const std::string& text) { return escaped(text, true); }
+std::string preview_line(const std::string& text) { return escaped(text, false); }
 
 bool approve(const std::string& preview)
 {

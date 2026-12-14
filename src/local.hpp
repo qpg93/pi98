@@ -27,6 +27,7 @@ int open_local(const std::string& path, int flags);
 std::string read_text(int fd, std::size_t limit, bool single_link);
 void validate_text(const std::string& text, std::size_t limit);
 std::string preview_text(const std::string& text);
+std::string preview_line(const std::string& text);
 bool approve(const std::string& preview);
 
 }

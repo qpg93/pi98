@@ -142,7 +142,7 @@ Skill parse_skill(const std::string& path, const std::string& text)
 
 void skill_warning(const std::string& path, const std::string& reason)
 {
-    std::cerr << "pi98: skill " << preview_text(path) << ": " << reason << '\n';
+    std::cerr << "pi98: skill " << preview_line(path) << ": " << reason << '\n';
 }
 
 void add_skill(Skills& found, const std::string& path)

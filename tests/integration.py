@@ -91,12 +91,19 @@ def main():
             make_skill(workspace / '.pi' / 'skills', 'local',
                        '---\nname: local-skill\ndescription: |\n  A local skill.\n---\nProject instructions.\n')
             alt = home / 'alternative-agent'
-            override = make_skill(alt, 'custom',
-                                  '---\nname: custom-skill\ndescription: One explicit directory.\n---\nAlternative instructions.\n')
+            make_skill(alt, 'custom',
+                       '---\nname: custom-skill\ndescription: One explicit directory.\n---\nAlternative instructions.\n')
+            (directory / 'skills' / 'symbolic').symlink_to(alt / 'custom', target_is_directory=True)
+            make_skill(home / '.agents' / 'skills', 'duplicate',
+                       '---\nname: manual-skill\ndescription: Duplicate must not shadow.\n---\nIgnored.\n')
+            make_skill(directory / 'skills', 'bad',
+                       '---\nname: broken\n---\nDescription is missing.\n')
             (alt / 'settings.json').write_text(json.dumps({'skills': ['custom']}))
             selected = run('--list-skills')
             assert 'manual-skill (manual only) - A folded description.' in selected.stdout
             assert 'extra-skill' in selected.stdout and 'local-skill' not in selected.stdout
+            assert 'custom-skill' not in selected.stdout and 'broken' not in selected.stdout
+            assert 'duplicate name' in selected.stderr and 'valid name' in selected.stderr
             assert 'local-skill' in run('--project-skills', '--list-skills').stdout
             env['PI_CODING_AGENT_DIR'] = str(alt)
             assert 'custom-skill' in run('--list-skills').stdout
@@ -107,7 +114,6 @@ def main():
             selected_prompt = requests[-1][2]['messages'][0]['content']
             assert 'Selected instructions.' in selected_prompt and 'Apply the skill' in selected_prompt
             assert 'Do not send this text' not in selected_prompt
-            assert 'Alternative instructions.' in override.read_text()
             prompt = 'a "quoted" prompt\nwith a second line'
             assert run(input_text=prompt).stdout == 'fixture answer\n'
             path, headers, payload = requests[-1]

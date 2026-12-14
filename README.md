@@ -2,7 +2,7 @@
 
 A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines where you must compile locally with GCC 4.4.7 and cannot install new tools.
 
-The first release candidate supports text chat with a compatible model endpoint. It does not yet read or edit project files, run build commands, or implement Pi's sessions or extensions.
+Pi98 supports text chat, local Agent Skills, and optional workspace tools with compatible model endpoints. It does not implement Pi's sessions or extensions.
 
 ## Build on CentOS 6 from one file
 
@@ -26,7 +26,7 @@ make
 make test
 ```
 
-`make test` runs offline smoke tests with POSIX `sh`. On a development machine with Python 3, `make test-integration` exercises a real curl process against a loopback HTTP fixture, `make bundle` generates `dist/pi98-source.sh`, and `make test-bundle` tests a copy of that script outside the checkout.
+`make test` runs offline smoke tests with POSIX `sh`. On a development machine with Python 3, `make test-integration` exercises curl against a loopback fixture and checks tool approvals in a pseudo-terminal. `make bundle` generates `dist/pi98-source.sh`; `make test-bundle` tests a copy outside the checkout.
 
 ## Reuse Pi's model configuration
 
@@ -81,11 +81,27 @@ Pi98 can reuse directory-form Pi `SKILL.md` files. Discover skills with `./build
 
 Discovery checks user-configured `settings.json` skill paths first, then `<agent-dir>/skills/` and `~/.agents/skills/`. Relative paths in `settings.json` resolve from the agent directory. Use `--project-skills` to also include `.pi/skills/` and `.agents/skills/` in the starting workspace. Skills are instructions sent to your model, not programs run on your machine. Their text remains in the in-memory conversation until you clear it.
 
+For model-driven skill selection, opt in with `--tools --auto-skills`. The model receives only names and descriptions until you approve loading a skill. `disable-model-invocation: true` makes a skill manual-only. When a skill is active, the `read_skill` tool can request approved reads of its supporting files. Skills never pre-approve a tool or execute scripts automatically.
+
+## Workspace tools
+
+Run from the workspace directory and use an endpoint that supports OpenAI-style function calling:
+
+```sh
+./build/pi98 --tools "Read the Makefile and explain the build."
+./build/pi98 --tools --auto-skills
+```
+
+Without `--tools`, Pi98 remains a text-only client. Tool mode needs a terminal and asks you to type `yes` for each action:
+
+- `read` sends an approved workspace file to the model. `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both preview the changed bytes before writing. File tools use workspace-relative paths, reject symlinks, and accept up to 64 KiB of UTF-8 text.
+- `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
+
 ## Development plans
 
 - [Release packaging](docs/2026-12-14T151035Z-release-plan.md)
 - [First chat MVP](docs/2026-12-14T151703Z-mvp-plan.md)
-- [Workspace tools (proposed)](docs/2026-12-14T233959Z-tools-plan.md)
-- [Agent Skills (proposed)](docs/2026-12-14T234115Z-skills-plan.md)
+- [Workspace tools](docs/2026-12-14T233959Z-tools-plan.md)
+- [Agent Skills](docs/2026-12-14T234115Z-skills-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

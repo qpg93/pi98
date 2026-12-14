@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--version', default='')
     parser.add_argument('--cxxflags', required=True)
+    parser.add_argument('--ldflags', default='')
     parser.add_argument('inputs', nargs='+')
     args = parser.parse_args()
     if args.version and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?', args.version):
@@ -81,7 +82,8 @@ def main():
         flags.append(f'-DPI98_VERSION="{args.version}"')
     compiler_flags = ' '.join(shlex.quote(flag) for flag in flags)
     compiler_sources = ' '.join(f'"$work/{name}"' for name in sources)
-    lines.append(f'    "$compiler" {compiler_flags} -o "$work/pi98" {compiler_sources}\n')
+    linker_flags = ''.join(' ' + shlex.quote(flag) for flag in shlex.split(args.ldflags))
+    lines.append(f'    "$compiler" {compiler_flags} -o "$work/pi98" {compiler_sources}{linker_flags}\n')
     lines.append(FOOTER)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(''.join(lines).encode('utf-8'))

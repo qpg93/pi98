@@ -150,12 +150,15 @@ std::string request(const pi98::Model& model, const std::string& json)
 
 } // namespace
 
-std::string complete(const Model& model, const picojson::array& messages)
+picojson::object complete(const Model& model, const picojson::array& messages,
+                          const picojson::array& tools)
 {
     picojson::object payload;
     payload["model"] = picojson::value(model.id);
     payload["messages"] = picojson::value(messages);
     payload["stream"] = picojson::value(false);
+    if (!tools.empty())
+        payload["tools"] = picojson::value(tools);
     const picojson::value response = parse_json(request(model, picojson::value(payload).serialize()), "model response");
     if (response.is<picojson::object>()) {
         const picojson::value& choices = response.get("choices");
@@ -164,11 +167,8 @@ std::string complete(const Model& model, const picojson::array& messages)
             if (!first.is<picojson::object>())
                 throw std::runtime_error("Invalid choice in the model response");
             const picojson::value& message = first.get("message");
-            if (message.is<picojson::object>()) {
-                const picojson::value& content = message.get("content");
-                if (content.is<std::string>() && !content.get<std::string>().empty())
-                    return content.get<std::string>();
-            }
+            if (message.is<picojson::object>())
+                return message.get<picojson::object>();
         }
     }
     throw std::runtime_error("Expected text at choices[0].message.content in the model response");

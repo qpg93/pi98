@@ -36,6 +36,7 @@ jobs:
           test "$("$sandbox/pi98" --version)" = "pi98 $version"
           sh tests/smoke.sh "$sandbox/pi98"
           python3 tests/integration.py "$sandbox/pi98"
+          python3 tests/test_tools.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -46,7 +47,7 @@ jobs:
           cd release-assets
           sha256sum "pi98-$tag-source.sh" "pi98-$tag-linux-x86_64.tar.gz" > SHA256SUMS
           sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-assets
           path: release-assets/
@@ -59,7 +60,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: release-assets
           path: release-assets
@@ -70,7 +71,9 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          The first Pi98 release candidate supports text chat through explicitly configured Pi `openai-completions` providers. It reads `models.json` and `settings.json` from `~/.pi/agent`; it does not support Pi OAuth, its built-in model catalog, or project tools.
+          This Pi98 release candidate adds directory-form Agent Skills and approved workspace tools. Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
+
+          Run `./pi98 --list-skills` to discover local skills. Use `./pi98 --tools` for `read`, `write`, `edit`, and `bash`, and add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling. Each tool action requires approval. Bash is not sandboxed.
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 

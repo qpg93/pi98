@@ -7,6 +7,7 @@
 namespace pi98 {
 
 struct Skill {
+    Skill() : manual_only(false) {}
     std::string name;
     std::string description;
     std::string path;

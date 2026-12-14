@@ -18,7 +18,8 @@ picojson::value parse_json(const std::string& text, const std::string& label);
 picojson::object read_settings(const std::string& dir);
 Model load_model(const std::string& dir, const std::string& provider,
                  const std::string& id);
-std::string complete(const Model& model, const picojson::array& messages);
+picojson::object complete(const Model& model, const picojson::array& messages,
+                          const picojson::array& tools);
 
 }
 
