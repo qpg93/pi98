@@ -176,9 +176,14 @@ picojson::value parse_json(const std::string& text, const std::string& label)
     return result;
 }
 
+picojson::object read_settings(const std::string& dir)
+{
+    return read_config(dir, "settings.json", true);
+}
+
 Model load_model(const std::string& dir, const std::string& provider, const std::string& id)
 {
-    const object settings = read_config(dir, "settings.json", true);
+    const object settings = read_settings(dir);
     const object configuration = read_config(dir, "models.json", false);
     const value* provider_map = member(configuration, "providers");
     if (!provider_map)

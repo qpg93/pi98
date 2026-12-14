@@ -1,4 +1,6 @@
 #include "pi98.hpp"
+#include "local.hpp"
+#include "skills.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -13,8 +15,8 @@ namespace {
 
 void print_help()
 {
-    std::cout << "Usage: pi98 [--agent-dir DIR] [--provider ID] [--model ID] [--] [PROMPT...]\n"
-              << "       pi98 [options] --check-config\n"
+    std::cout << "Usage: pi98 [--agent-dir DIR] [--provider ID] [--model ID] [--skill PATH] [--] [PROMPT...]\n"
+              << "       pi98 [options] --check-config | --list-skills\n"
               << "       pi98 --help | --version\n"
               << "Read Pi's models.json and settings.json from ~/.pi/agent.\n"
               << "Without a prompt, start a terminal chat or read one prompt from stdin.\n";
@@ -49,10 +51,16 @@ void print_answer(const std::string& text)
     std::cout << '\n';
 }
 
-void chat(const pi98::Model& model)
+std::string use_skill(const pi98::Skill& skill, const std::string& request)
+{
+    std::cerr << "pi98: sending skill " << skill.name << " from " << pi98::preview_text(skill.path) << '\n';
+    return pi98::skill_prompt(skill, request);
+}
+
+void chat(const pi98::Model& model, const std::string& dir, bool project_skills)
 {
     picojson::array history;
-    std::cout << "Pi98 chat. Use /clear to reset and /quit to exit.\n";
+    std::cout << "Pi98 chat. Use /skills to list skills, /clear to reset, and /quit to exit.\n";
     std::string line;
     while (std::cout << "> " << std::flush, std::getline(std::cin, line)) {
         if (line == "/quit")
@@ -63,17 +71,26 @@ void chat(const pi98::Model& model)
         }
         if (line.empty())
             continue;
-        if (history.size() >= 64) {
-            std::cerr << "pi98: conversation limit reached; use /clear\n";
-            continue;
-        }
-        history.push_back(message("user", line));
+        const std::size_t before = history.size();
         try {
+            if (line == "/skills") {
+                pi98::list_skills(pi98::discover_skills(dir, project_skills));
+                continue;
+            }
+            if (history.size() >= 64)
+                throw std::runtime_error("Conversation limit reached; use /clear");
+            if (line.compare(0, 7, "/skill:") == 0) {
+                const std::size_t space = line.find_first_of(" \t", 7);
+                const std::string name = line.substr(7, space - 7);
+                const pi98::Skills skills = pi98::discover_skills(dir, project_skills);
+                line = use_skill(pi98::load_named_skill(skills, name), space == std::string::npos ? "" : line.substr(space + 1));
+            }
+            history.push_back(message("user", line));
             const std::string answer = pi98::complete(model, history);
             history.push_back(message("assistant", answer));
             print_answer(answer);
         } catch (const std::runtime_error& error) {
-            history.pop_back();
+            history.resize(before);
             std::cerr << "pi98: " << error.what() << '\n';
         }
     }
@@ -91,8 +108,10 @@ int main(int argc, char* argv[])
         std::cout << "pi98 " << PI98_VERSION << '\n';
         return 0;
     }
-    std::string dir, provider, model, prompt;
+    std::string dir, provider, model, prompt, skill_path;
     bool check = false;
+    bool show_skills = false;
+    bool project_skills = false;
     bool positional = false;
     bool has_prompt = false;
     for (int i = 1; i < argc; ++i) {
@@ -101,7 +120,11 @@ int main(int argc, char* argv[])
             positional = true;
         } else if (!positional && arg == "--check-config") {
             check = true;
-        } else if (!positional && (arg == "--agent-dir" || arg == "--provider" || arg == "--model")) {
+        } else if (!positional && arg == "--list-skills") {
+            show_skills = true;
+        } else if (!positional && arg == "--project-skills") {
+            project_skills = true;
+        } else if (!positional && (arg == "--agent-dir" || arg == "--provider" || arg == "--model" || arg == "--skill")) {
             if (++i == argc || !*argv[i]) {
                 std::cerr << "pi98: option requires a value; see --help\n";
                 return 2;
@@ -110,8 +133,10 @@ int main(int argc, char* argv[])
                 dir = argv[i];
             else if (arg == "--provider")
                 provider = argv[i];
-            else
+            else if (arg == "--model")
                 model = argv[i];
+            else
+                skill_path = argv[i];
         } else if (!positional && !arg.empty() && arg[0] == '-') {
             std::cerr << "pi98: invalid arguments; see --help\n";
             return 2;
@@ -123,21 +148,28 @@ int main(int argc, char* argv[])
             positional = true;
         }
     }
-    if (check && has_prompt) {
-        std::cerr << "pi98: --check-config does not take a prompt; see --help\n";
+    if ((check || show_skills) && (has_prompt || !skill_path.empty() || (check && show_skills))) {
+        std::cerr << "pi98: incompatible inspection options; see --help\n";
         return 2;
     }
     try {
-        const pi98::Model selected = pi98::load_model(dir.empty() ? agent_dir() : dir, provider, model);
+        if (dir.empty())
+            dir = agent_dir();
+        if (show_skills) {
+            pi98::list_skills(pi98::discover_skills(dir, project_skills));
+            return 0;
+        }
+        const pi98::Model selected = pi98::load_model(dir, provider, model);
         if (check) {
             std::cout << "Configuration OK (openai-completions)\n";
             return 0;
         }
-        if (!has_prompt && isatty(STDIN_FILENO)) {
-            chat(selected);
+        const bool terminal = isatty(STDIN_FILENO);
+        if (!has_prompt && terminal && skill_path.empty()) {
+            chat(selected, dir, project_skills);
             return 0;
         }
-        if (!has_prompt) {
+        if (!has_prompt && !terminal) {
             char c;
             while (std::cin.get(c)) {
                 prompt += c;
@@ -147,6 +179,8 @@ int main(int argc, char* argv[])
             if (std::cin.bad())
                 throw std::runtime_error("Cannot read the prompt from stdin");
         }
+        if (!skill_path.empty())
+            prompt = use_skill(pi98::load_skill(skill_path), prompt);
         if (prompt.empty())
             throw std::runtime_error("Provide a nonempty prompt");
         picojson::array messages;

@@ -44,6 +44,8 @@ def main():
         server_thread.start()
         try:
             home = Path(temp)
+            workspace = home / 'workspace'
+            workspace.mkdir()
             directory = home / '.pi' / 'agent'
             directory.mkdir(parents=True)
             base = f'http://127.0.0.1:{server.server_port}'
@@ -70,13 +72,42 @@ def main():
             def run(*args, input_text='', status=0):
                 execution = subprocess.run(
                     [str(binary), *args], env=env, input=input_text,
-                    text=True, capture_output=True, timeout=10,
+                    text=True, capture_output=True, timeout=10, cwd=workspace,
                 )
                 assert execution.returncode == status, execution
                 return execution
 
+            def make_skill(root, folder, text):
+                location = root / folder / 'SKILL.md'
+                location.parent.mkdir(parents=True)
+                location.write_text(text)
+                return location
+
+            selected_skill = make_skill(directory / 'skills', 'nested/manual',
+                                        '---\nname: manual-skill\ndescription: >-\n  A folded\n  description.\n'
+                                        'disable-model-invocation: true\n---\nSelected instructions.\n')
+            make_skill(home / '.agents' / 'skills', 'extra',
+                       '---\nname: extra-skill\ndescription: "A separate skill."\n---\nDo not send this text.\n')
+            make_skill(workspace / '.pi' / 'skills', 'local',
+                       '---\nname: local-skill\ndescription: |\n  A local skill.\n---\nProject instructions.\n')
+            alt = home / 'alternative-agent'
+            override = make_skill(alt, 'custom',
+                                  '---\nname: custom-skill\ndescription: One explicit directory.\n---\nAlternative instructions.\n')
+            (alt / 'settings.json').write_text(json.dumps({'skills': ['custom']}))
+            selected = run('--list-skills')
+            assert 'manual-skill (manual only) - A folded description.' in selected.stdout
+            assert 'extra-skill' in selected.stdout and 'local-skill' not in selected.stdout
+            assert 'local-skill' in run('--project-skills', '--list-skills').stdout
+            env['PI_CODING_AGENT_DIR'] = str(alt)
+            assert 'custom-skill' in run('--list-skills').stdout
+            del env['PI_CODING_AGENT_DIR']
             assert 'Configuration OK' in run('--check-config').stdout
             assert not requests
+            assert run('--skill', str(selected_skill.parent), 'Apply the skill').stdout == 'fixture answer\n'
+            selected_prompt = requests[-1][2]['messages'][0]['content']
+            assert 'Selected instructions.' in selected_prompt and 'Apply the skill' in selected_prompt
+            assert 'Do not send this text' not in selected_prompt
+            assert 'Alternative instructions.' in override.read_text()
             prompt = 'a "quoted" prompt\nwith a second line'
             assert run(input_text=prompt).stdout == 'fixture answer\n'
             path, headers, payload = requests[-1]

@@ -1,8 +1,8 @@
 CXX ?= g++
 CXXFLAGS ?= -O2
 STRICT_CXXFLAGS := -std=c++98 -pedantic-errors -Wall -Wextra
-SOURCES := src/main.cpp src/config.cpp src/transport.cpp
-HEADERS := src/pi98.hpp third_party/picojson/picojson.h
+SOURCES := src/main.cpp src/config.cpp src/transport.cpp src/local.cpp src/skills.cpp
+HEADERS := src/pi98.hpp src/local.hpp src/skills.hpp third_party/picojson/picojson.h
 BUNDLE_INPUTS := $(SOURCES) $(HEADERS) third_party/picojson/LICENSE
 
 .PHONY: all test test-integration bundle test-bundle clean

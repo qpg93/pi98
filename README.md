@@ -75,6 +75,12 @@ The last command starts terminal chat; use `/clear` to reset the in-memory conve
 
 Modern GCC and Clang CI checks do not prove compatibility with GCC 4.4.7 or CentOS 6.
 
+## Use Agent Skills
+
+Pi98 can reuse directory-form Pi `SKILL.md` files. Discover skills with `./build/pi98 --list-skills`, or type `/skills` during chat. To invoke a skill in chat, enter `/skill:<name> [request]`. For a one-shot request, pass `--skill PATH` with a skill directory or its `SKILL.md`.
+
+Discovery checks user-configured `settings.json` skill paths first, then `<agent-dir>/skills/` and `~/.agents/skills/`. Relative paths in `settings.json` resolve from the agent directory. Use `--project-skills` to also include `.pi/skills/` and `.agents/skills/` in the starting workspace. Skills are instructions sent to your model, not programs run on your machine. Their text remains in the in-memory conversation until you clear it.
+
 ## Development plans
 
 - [Release packaging](docs/2026-12-14T151035Z-release-plan.md)
