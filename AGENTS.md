@@ -6,6 +6,8 @@ Pi98 is an independent, Pi-inspired coding CLI for legacy Linux. The deployment 
 
 Use English for filenames and all human-readable text in the repository, including documentation, comments, configuration, test fixtures, prompts, and user-facing messages.
 
+Prefix plan filenames under `docs/` with their creation time in UTC: `YYYY-MM-DDTHHMMSSZ-topic-plan.md`. Keep the timestamp when revising a plan.
+
 ## Build and verify
 
 - `make` builds `build/pi98`; `make test` runs the offline smoke tests. On a development machine, `make test-integration` uses Python 3 to test curl against a loopback fixture. `make bundle` generates the source script, and `make test-bundle` verifies that it works outside the checkout.

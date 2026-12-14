@@ -73,4 +73,13 @@ The last command starts terminal chat; use `/clear` to reset the in-memory conve
 - Pi98 does not use Pi's `auth.json`, OAuth login, built-in model catalog, API extensions, other API protocols, or thinking settings. Unrelated settings and model metadata are ignored.
 - For remote endpoints, use HTTPS with normal certificate verification. Plain HTTP is allowed only for loopback, and redirects are not followed. Each chat turn sends the current conversation to the configured endpoint. Pi98 does not automatically send any local files.
 
-Modern GCC and Clang CI checks do not prove compatibility with GCC 4.4.7 or CentOS 6. See the [MVP plan](docs/mvp-plan.md), [release plan](docs/release-plan.md), and [development guidelines](AGENTS.md).
+Modern GCC and Clang CI checks do not prove compatibility with GCC 4.4.7 or CentOS 6.
+
+## Development plans
+
+- [Release packaging](docs/2026-12-14T151035Z-release-plan.md)
+- [First chat MVP](docs/2026-12-14T151703Z-mvp-plan.md)
+- [Workspace tools (proposed)](docs/2026-12-14T233959Z-tools-plan.md)
+- [Agent Skills (proposed)](docs/2026-12-14T234115Z-skills-plan.md)
+
+See [AGENTS.md](AGENTS.md) for development guidelines.
