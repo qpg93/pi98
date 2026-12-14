@@ -2,13 +2,13 @@
 
 A Pi-inspired coding agent for legacy Linux, written in C++98.
 
-Pi98 面向只能在本机用 GCC 4.4.7 编译、不能安装新工具的 CentOS 6 环境。它是受 [Pi](https://github.com/earendil-works/pi) 启发的独立项目，不承诺兼容 Pi 的会话格式或扩展。
+Pi98 targets CentOS 6 machines where you must compile locally with GCC 4.4.7 and cannot install new tools. It is an independent project inspired by [Pi](https://github.com/earendil-works/pi), with no guarantee of compatibility with Pi's session format or extensions.
 
-**当前状态：** 只有 CLI 骨架和离线测试，还不会调用模型、修改代码或运行构建命令。
+**Current status:** The CLI skeleton and offline tests are in place. Pi98 does not yet call models, edit files, or run builds.
 
-## 构建和测试
+## Build and test
 
-在目标机器的项目目录中运行。需要现成的 `g++`、GNU Make 和 POSIX `sh`，不需要下载依赖。
+Run these commands from the project directory on the target machine. You need `g++`, GNU Make, and a POSIX `sh`. The build does not download dependencies.
 
 ```sh
 make
@@ -17,14 +17,14 @@ make
 make test
 ```
 
-CI 用现代 GCC 和 Clang 严格检查 C++98 语法并运行离线测试。这不能替代 GCC 4.4.7 和 CentOS 6 的实机验证；部署前请在目标机上用同样的命令重新编译并测试。
+CI checks strict C++98 conformance and runs the offline tests with modern GCC and Clang. That does not prove compatibility with GCC 4.4.7 or CentOS 6. Build and test on the target machine before deploying.
 
-## 接下来做什么
+## Roadmap
 
-1. 用系统现有的 `curl` 发送非流式请求，先实现单轮对话。用脱敏的响应样例做离线测试，不依赖真实模型服务。
-2. 加入工作目录内的文件读取和用户配置的构建命令，把构建输出和退出码交回模型。
-3. 支持展示 diff，等用户确认后再写文件，最后重跑构建。
+1. Use the system `curl` for a single-turn, non-streaming model request. Test against redacted responses without contacting a live model service.
+2. Let the agent read files within the workspace and run a build command configured by the user. Return build output and exit status to the model.
+3. Show a diff and wait for approval before writing files, then rerun the build.
 
-模型回复和项目文件都可能包含不可信的指令。Pi98 不会把模型文本直接当 shell 命令执行；发送代码给模型前应明确告知用户。配置和凭据不进仓库，不关闭 TLS 证书校验。
+Treat model responses and project files as untrusted input. Do not execute model text as a shell command. Make it clear to the user before sending source code to a model. Keep local configuration and credentials out of version control, and leave TLS certificate verification enabled.
 
-开发约定见 [`AGENTS.md`](AGENTS.md)。
+See [`AGENTS.md`](AGENTS.md) for development guidelines.

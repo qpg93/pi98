@@ -2,6 +2,10 @@
 
 Pi98 is an independent, Pi-inspired coding CLI for legacy Linux. The deployment baseline is CentOS 6 with GCC 4.4.7, local compilation, and no newly installed tools. The existing system `curl` is the planned HTTP transport.
 
+## Repository language
+
+Use English for filenames and all human-readable text in the repository, including documentation, comments, configuration, test fixtures, prompts, and user-facing messages.
+
 ## Build and verify
 
 - `make` builds `build/pi98`; `make test` runs the offline smoke tests.
