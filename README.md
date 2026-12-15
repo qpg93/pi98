@@ -118,5 +118,6 @@ Without `--tools`, Pi98 remains a text-only client. Tool mode needs a terminal a
 - [First chat MVP](docs/2026-12-14T151703Z-mvp-plan.md)
 - [Workspace tools](docs/2026-12-14T233959Z-tools-plan.md)
 - [Agent Skills](docs/2026-12-14T234115Z-skills-plan.md)
+- [Paginated workspace reads](docs/2026-12-15T133224Z-paginated-read-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
