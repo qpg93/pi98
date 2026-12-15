@@ -1,6 +1,6 @@
 # In-session model switching
 
-**Status:** Approved for implementation.
+**Status:** Implemented and verified on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. The two-gateway fixture verified selected model IDs, history retention on the same route, and isolation across endpoints, accounts, and providers.
 
 ## Behavior
 

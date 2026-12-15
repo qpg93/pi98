@@ -72,6 +72,15 @@ object read_config(const std::string& dir, const char* name, bool optional)
     return require_object(parse_json(text, name), name);
 }
 
+object read_providers(const std::string& dir)
+{
+    const object configuration = read_config(dir, "models.json", false);
+    const value* providers = member(configuration, "providers");
+    if (!providers)
+        throw std::runtime_error("models.json must contain a providers object");
+    return require_object(*providers, "providers");
+}
+
 bool ascii_letter(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
@@ -198,14 +207,34 @@ picojson::object read_settings(const std::string& dir)
     return read_config(dir, "settings.json", true);
 }
 
+std::vector<ModelChoice> configured_models(const std::string& dir)
+{
+    const object providers = read_providers(dir);
+    std::vector<ModelChoice> found;
+    for (object::const_iterator provider = providers.begin(); provider != providers.end(); ++provider) {
+        if (provider->first.empty() || !provider->second.is<object>())
+            continue;
+        const value* declared = member(provider->second.get<object>(), "models");
+        if (!declared || !declared->is<array>())
+            continue;
+        const array& models = declared->get<array>();
+        for (array::const_iterator model = models.begin(); model != models.end(); ++model) {
+            const value* id = model->is<object>() ? member(model->get<object>(), "id") : 0;
+            if (id && id->is<std::string>() && !id->get<std::string>().empty()) {
+                ModelChoice choice;
+                choice.provider = provider->first;
+                choice.id = id->get<std::string>();
+                found.push_back(choice);
+            }
+        }
+    }
+    return found;
+}
+
 Model load_model(const std::string& dir, const std::string& provider, const std::string& id)
 {
     const object settings = read_settings(dir);
-    const object configuration = read_config(dir, "models.json", false);
-    const value* provider_map = member(configuration, "providers");
-    if (!provider_map)
-        throw std::runtime_error("models.json must contain a providers object");
-    const object& providers = require_object(*provider_map, "providers");
+    const object providers = read_providers(dir);
     Model result;
     const std::string default_provider = text_field(settings, "defaultProvider");
     result.provider = provider.empty() ? default_provider : provider;

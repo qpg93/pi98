@@ -2,6 +2,7 @@
 #define PI98_HPP
 
 #include <string>
+#include <vector>
 
 #include "../third_party/picojson/picojson.h"
 
@@ -17,8 +18,14 @@ struct Model {
     picojson::object headers;
 };
 
+struct ModelChoice {
+    std::string provider;
+    std::string id;
+};
+
 picojson::value parse_json(const std::string& text, const std::string& label);
 picojson::object read_settings(const std::string& dir);
+std::vector<ModelChoice> configured_models(const std::string& dir);
 Model load_model(const std::string& dir, const std::string& provider,
                  const std::string& id);
 picojson::object complete(const Model& model, const picojson::array& messages,

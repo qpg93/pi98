@@ -22,6 +22,7 @@ test-integration: build/pi98
 	python3 tests/integration.py ./build/pi98
 	python3 tests/test_tools.py ./build/pi98
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_read.py ./build/pi98
+	python3 tests/test_model.py ./build/pi98
 
 bundle:
 	python3 tools/make_bundle.py --output dist/pi98-source.sh --version "$(VERSION)" \

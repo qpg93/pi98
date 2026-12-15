@@ -5,11 +5,12 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.1.2"
+#define PI98_VERSION "0.1.3"
 #endif
 
 namespace {
@@ -21,6 +22,7 @@ void print_help()
               << "       pi98 --help | --version\n"
               << "Read Pi's models.json and settings.json from ~/.pi/agent.\n"
               << "Without a prompt, start a terminal chat or read one prompt from stdin.\n"
+              << "In terminal chat, use /model to list or switch models.\n"
               << "Use --tools to enable approved workspace tools in a terminal.\n"
               << "Use --auto-skills with --tools to offer skills to the model.\n"
               << "Use --project-skills to discover skills in the starting workspace.\n";
@@ -61,12 +63,59 @@ std::string use_skill(const pi98::Skill& skill, const std::string& request)
     return pi98::skill_prompt(skill, request);
 }
 
-void chat(const pi98::Model& model, const std::string& dir, bool project_skills,
+void warn_plain_http(const pi98::Model& model)
+{
+    if (model.remote_http)
+        std::cerr << "pi98: warning: plain HTTP exposes credentials, prompts, and tool results to the network\n";
+}
+
+std::string model_label(const std::string& provider, const std::string& id)
+{
+    return pi98::preview_line(provider) + " " + pi98::preview_line(id);
+}
+
+void model_command(const std::string& args, const std::string& dir, pi98::Model& current,
+                   picojson::array& history, pi98::Skill& active)
+{
+    std::istringstream tokens(args);
+    std::string first, second, extra;
+    if (!(tokens >> first)) {
+        const std::vector<pi98::ModelChoice> choices = pi98::configured_models(dir);
+        std::cout << "Current model: " << model_label(current.provider, current.id) << '\n';
+        if (choices.empty())
+            std::cout << "No explicit models found in models.json.\n";
+        else
+            std::cout << "Configured models (provider and ID):\n";
+        for (std::vector<pi98::ModelChoice>::const_iterator it = choices.begin(); it != choices.end(); ++it) {
+            const bool selected = it->provider == current.provider && it->id == current.id;
+            std::cout << (selected ? "  * " : "    ") << model_label(it->provider, it->id) << '\n';
+        }
+        std::cout << "Usage: /model <id> or /model <provider> <id>\n";
+        return;
+    }
+    const bool explicit_provider = static_cast<bool>(tokens >> second);
+    if (explicit_provider && tokens >> extra)
+        throw std::runtime_error("Usage: /model <id> or /model <provider> <id>");
+    const pi98::Model next = explicit_provider ? pi98::load_model(dir, first, second) :
+                                              pi98::load_model(dir, current.provider, first);
+    const bool same_route = next.provider == current.provider && next.url == current.url && next.headers == current.headers;
+    current = next;
+    if (!same_route) {
+        history.clear();
+        active = pi98::Skill();
+    }
+    std::cout << "Selected model: " << model_label(current.provider, current.id) << '\n';
+    std::cout << (same_route ? "Conversation kept.\n" :
+                  "Conversation and active skill cleared because the provider, endpoint, or headers changed.\n");
+    warn_plain_http(current);
+}
+
+void chat(pi98::Model model, const std::string& dir, bool project_skills,
           bool tools, const pi98::Skills* automatic)
 {
     picojson::array history;
     pi98::Skill active;
-    std::cout << "Pi98 chat. Use /skills to list skills, /clear to reset, and /quit to exit.\n";
+    std::cout << "Pi98 chat. Use /model to switch models, /skills to list skills, /clear to reset, and /quit to exit.\n";
     std::string line;
     while (std::cout << "> " << std::flush, std::getline(std::cin, line)) {
         if (line == "/quit")
@@ -78,6 +127,14 @@ void chat(const pi98::Model& model, const std::string& dir, bool project_skills,
         }
         if (line.empty())
             continue;
+        if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
+            try {
+                model_command(line.substr(6), dir, model, history, active);
+            } catch (const std::runtime_error& error) {
+                std::cerr << "pi98: " << error.what() << " (model unchanged)\n";
+            }
+            continue;
+        }
         const std::size_t before = history.size();
         const pi98::Skill previous_skill = active;
         try {
@@ -180,8 +237,7 @@ int main(int argc, char* argv[])
             return 0;
         }
         const pi98::Model selected = pi98::load_model(dir, provider, model);
-        if (selected.remote_http)
-            std::cerr << "pi98: warning: plain HTTP exposes credentials, prompts, and tool results to the network\n";
+        warn_plain_http(selected);
         if (check) {
             std::cout << "Configuration OK (openai-completions)\n";
             return 0;

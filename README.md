@@ -66,6 +66,12 @@ Set the referenced environment variable in your shell without putting its value 
 
 The last command starts terminal chat; use `/clear` to reset the in-memory conversation and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
 
+### Switch models during chat
+
+Type `/model` to list the models declared in `models.json` and see the current selection. Use `/model <id>` to switch within the current provider or `/model <provider> <id>` to switch to another provider. IDs are exact and may contain `/`. Listing and switching are local operations and do not change your default settings.
+
+Pi98 validates the selected configuration before switching. It keeps the conversation only if the provider, effective endpoint, and request headers are unchanged. Otherwise it clears the conversation and active skill so that prior prompts and tool results are not sent to the new destination.
+
 ### Compatibility boundaries
 
 - Configure an explicit provider and model with `api: "openai-completions"`. Set `baseUrl` to the API root (typically ending in `/v1`), not the full `/chat/completions` URL. Model-level `api` and `baseUrl` override provider values.
