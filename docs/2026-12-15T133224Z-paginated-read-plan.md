@@ -1,6 +1,6 @@
 # Paginated workspace reads
 
-**Status:** Approved for implementation.
+**Status:** Implemented and verified on CentOS 7.7 with GCC 4.8.5. The source bundle was compiled with `sh` and read back byte-for-byte through three approved tool pages. Pagination has not been separately verified on CentOS 6.
 
 ## Goal
 

@@ -1,0 +1,119 @@
+#include "local.hpp"
+
+#include <cerrno>
+#include <cstring>
+#include <sstream>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace pi98 {
+namespace {
+
+class LineReader {
+public:
+    LineReader(int fd, off_t size) : fd_(fd), remaining_(size), begin_(0), end_(0) {}
+
+    bool available()
+    {
+        if (begin_ != end_)
+            return true;
+        if (remaining_ <= 0)
+            return false;
+        const std::size_t count = remaining_ < static_cast<off_t>(sizeof(buffer_)) ?
+                                  static_cast<std::size_t>(remaining_) : sizeof(buffer_);
+        ssize_t received;
+        do {
+            received = read(fd_, buffer_, count);
+        } while (received < 0 && errno == EINTR);
+        if (received < 0)
+            throw std::runtime_error("Could not read file");
+        if (!received) {
+            remaining_ = 0;
+            return false;
+        }
+        remaining_ -= received;
+        begin_ = 0;
+        end_ = static_cast<std::size_t>(received);
+        return true;
+    }
+
+    // A null page skips the line without allocating. A non-null page may be
+    // partially appended on overflow; the caller discards the incomplete line.
+    bool take_line(std::string* page)
+    {
+        while (available()) {
+            const char* start = buffer_ + begin_;
+            const char* newline = static_cast<const char*>(std::memchr(start, '\n', end_ - begin_));
+            const std::size_t bytes = newline ? static_cast<std::size_t>(newline - start) + 1 : end_ - begin_;
+            if (page) {
+                if (bytes > read_page_bytes - page->size())
+                    return false;
+                page->append(start, bytes);
+            }
+            begin_ += bytes;
+            if (newline)
+                break;
+        }
+        return true;
+    }
+
+private:
+    int fd_;
+    off_t remaining_;
+    std::size_t begin_;
+    std::size_t end_;
+    char buffer_[8192];
+};
+
+} // namespace
+
+std::string read_text_page(int fd, std::size_t offset, std::size_t limit)
+{
+    struct stat info;
+    if (fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1)
+        throw std::runtime_error("Expected a readable regular file without hard links");
+    if (offset == 0 || limit == 0 || limit > read_page_lines)
+        throw std::runtime_error("Invalid read range");
+    LineReader reader(fd, info.st_size);
+    for (std::size_t line = 1; line < offset; ++line) {
+        if (!reader.available())
+            throw std::runtime_error("Read offset is beyond the end of the file");
+        reader.take_line(0);
+    }
+    if (offset > 1 && !reader.available())
+        throw std::runtime_error("Read offset is beyond the end of the file");
+
+    std::string page;
+    std::size_t lines = 0;
+    bool clipped = false;
+    while (lines < limit && reader.available()) {
+        const std::size_t before = page.size();
+        if (!reader.take_line(&page)) {
+            page.resize(before);
+            clipped = true;
+            break;
+        }
+        ++lines;
+    }
+    if (clipped && !lines) {
+        std::ostringstream notice;
+        notice << "[Line " << offset << " exceeds the 50 KiB page limit. Use offset=" << offset + 1
+               << " to skip it if another line exists, or use an approved bash command for a bounded byte excerpt.]";
+        return notice.str();
+    }
+    validate_text(page, read_page_bytes);
+    if (clipped || reader.available()) {
+        std::ostringstream notice;
+        notice << "\n\n[Showing lines " << offset << '-' << offset + lines - 1
+               << ". Use offset=" << offset + lines << " to continue.]";
+        page += notice.str();
+    } else if (offset > 1) {
+        std::ostringstream notice;
+        notice << "\n\n[Showing lines " << offset << '-' << offset + lines - 1 << " at end of file.]";
+        page += notice.str();
+    }
+    return page;
+}
+
+} // namespace pi98

@@ -134,6 +134,19 @@ std::string changes(const std::string& old_text, const std::string& new_text)
     return offset.str() + "--- removed bytes ---\n" + before + "\n--- added bytes ---\n" + after + "\n--- end preview ---";
 }
 
+std::size_t range_argument(const picojson::object& args, const char* key, std::size_t fallback)
+{
+    const picojson::object::const_iterator field = args.find(key);
+    if (field == args.end())
+        return fallback;
+    if (field->second.is<double>()) {
+        const double number = field->second.get<double>();
+        if (number >= 1 && number <= static_cast<double>(read_range_max) && number == static_cast<std::size_t>(number))
+            return static_cast<std::size_t>(number);
+    }
+    throw std::runtime_error(std::string(key) + " must be a positive integer no greater than 2147483647");
+}
+
 void save_change(const Target& target, const struct stat& original, bool existed,
                  const std::string& old_text, const std::string& new_text)
 {
@@ -167,6 +180,9 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
     const bool exists = target.metadata(original);
     const std::string shown_path = preview_text(target.path());
     if (name == "read") {
+        const std::size_t offset = range_argument(args, "offset", 1);
+        const std::size_t requested = range_argument(args, "limit", read_page_lines);
+        const std::size_t limit = requested < read_page_lines ? requested : read_page_lines;
         if (!exists)
             throw std::runtime_error("File does not exist");
         const Fd file(target.open_file());
@@ -174,9 +190,12 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         if (file.get() < 0 || fstat(file.get(), &current) != 0 || current.st_ino != original.st_ino ||
             current.st_dev != original.st_dev || !S_ISREG(current.st_mode) || current.st_nlink != 1)
             throw std::runtime_error("File changed before reading; request it again");
-        if (!approve("Read and send the contents of " + shown_path + " to the model."))
+        std::ostringstream notice;
+        notice << "Read and send up to " << limit << " lines from " << shown_path << " starting at line " << offset
+               << " (50 KiB maximum) to the model.";
+        if (!approve(notice.str()))
             return "Denied by user; no file contents were sent.";
-        return read_text(file.get(), text_limit, true);
+        return read_text_page(file.get(), offset, limit);
     }
     if (name == "edit" && !exists)
         throw std::runtime_error("Cannot edit a missing file");

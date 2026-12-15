@@ -88,7 +88,7 @@ For example, set these two fields on your gateway provider and keep its existing
 
 Plain HTTP bypasses forward proxies. Credentials, prompts, and tool results travel unencrypted. Pi98 warns when you select a remote HTTP endpoint, including during `--check-config`.
 
-A CentOS 6 user verified model replies, `/skills`, and `/quit` with the v0.1.0 release candidate. Workspace tool execution is covered by modern GCC and Clang CI and has not been confirmed on that CentOS 6 host.
+A CentOS 6 user verified model replies, `/skills`, and `/quit` with the v0.1.0 release candidate. Paginated reads were verified on CentOS 7.7 with GCC 4.8.5 using a loopback model fixture. Workspace tool execution is covered by modern GCC and Clang CI but has not been confirmed on that CentOS 6 host.
 
 ## Use Agent Skills
 
@@ -109,7 +109,8 @@ Run from the workspace directory and use an endpoint that supports OpenAI-style 
 
 Without `--tools`, Pi98 remains a text-only client. Tool mode needs a terminal and asks you to type `yes` for each action:
 
-- `read` sends an approved workspace file to the model. `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both preview the changed bytes before writing. File tools use workspace-relative paths, reject symlinks, and accept up to 64 KiB of UTF-8 text.
+- `read` sends an approved page of a UTF-8 workspace file to the model. Use an optional one-based `offset` and a `limit` in lines. Each page is capped at 2,000 lines or 50 KiB, whichever comes first, and reports the next offset when there is more to read. No single request sends a partial line.
+- `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both preview the changed bytes before writing and keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.
 - `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
 
 ## Development plans

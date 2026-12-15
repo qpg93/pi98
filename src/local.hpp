@@ -8,6 +8,9 @@
 namespace pi98 {
 
 const std::size_t text_limit = 64UL * 1024UL;
+const std::size_t read_page_lines = 2000;
+const std::size_t read_page_bytes = 50UL * 1024UL;
+const std::size_t read_range_max = 2147483647UL;
 
 class Fd {
 public:
@@ -25,6 +28,7 @@ private:
 // Open a path one component at a time. Never follow symlinks or '..'.
 int open_local(const std::string& path, int flags);
 std::string read_text(int fd, std::size_t limit, bool single_link);
+std::string read_text_page(int fd, std::size_t offset, std::size_t limit);
 void validate_text(const std::string& text, std::size_t limit);
 std::string preview_text(const std::string& text);
 std::string preview_line(const std::string& text);
