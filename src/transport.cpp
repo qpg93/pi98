@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <locale>
 #include <sstream>
 #include <stdexcept>
 #include <fcntl.h>
@@ -47,6 +48,60 @@ std::string header_option(const std::string& text)
     return result + "\"\n";
 }
 
+// These write-out variables are available in curl 7.19.7 (CentOS 6).
+const char report_marker[] = "\nPI98_CURL_REPORT ";
+const char report_format[] = "\nPI98_CURL_REPORT %{http_code} %{time_connect} %{time_appconnect} %{time_starttransfer}";
+
+struct CurlReport {
+    CurlReport() : body_end(std::string::npos), tcp(0), tls(0), first_byte(0), timings(false) {}
+    std::string::size_type body_end;
+    std::string code;
+    double tcp;
+    double tls;
+    double first_byte;
+    bool timings;
+};
+
+CurlReport parse_curl_report(const std::string& output)
+{
+    CurlReport report;
+    report.body_end = output.rfind(report_marker);
+    if (report.body_end == std::string::npos)
+        return report;
+    const std::string::size_type start = report.body_end + sizeof(report_marker) - 1;
+    std::istringstream fields(output.substr(start));
+    fields.imbue(std::locale::classic());
+    fields >> report.code;
+    if (report.code.size() != 3 || report.code.find_first_not_of("0123456789") != std::string::npos) {
+        report.code.clear();
+        return report;
+    }
+    std::string extra;
+    if ((fields >> report.tcp >> report.tls >> report.first_byte) &&
+        report.tcp >= 0 && report.tls >= 0 && report.first_byte >= 0 && !(fields >> extra))
+        report.timings = true;
+    return report;
+}
+
+std::string timeout_message(const CurlReport& report, const Model& model, bool plain_http)
+{
+    const char* phase;
+    if ((!report.code.empty() && report.code != "000") || (report.timings && report.first_byte > 0))
+        phase = "after the HTTP response started";
+    else if (!report.timings)
+        phase = "(phase unknown: no usable curl timing data)";
+    else if (report.tcp == 0 && report.tls == 0)
+        phase = "during DNS or TCP connection setup (no completed connection recorded)";
+    else if (!plain_http && report.tls == 0)
+        phase = "before HTTPS setup completed (TCP connected)";
+    else
+        phase = "after connecting, before an HTTP response arrived";
+    std::ostringstream message;
+    message << "Model request timed out " << phase << " (curl exit 28; connect limit "
+            << model.connect_timeout_seconds << "s, request limit " << model.request_timeout_seconds << "s)";
+    return message.str();
+}
+
 std::string request(const pi98::Model& model, const std::string& json)
 {
     if (json.size() > 1024UL * 1024UL)
@@ -63,6 +118,11 @@ std::string request(const pi98::Model& model, const std::string& json)
     path << "/proc/self/fd/" << config_fd;
     const std::string config_path = path.str();
     const bool plain_http = model.url.compare(0, 7, "http://") == 0;
+    std::ostringstream connect_seconds, request_seconds;
+    connect_seconds << model.connect_timeout_seconds;
+    request_seconds << model.request_timeout_seconds;
+    const std::string connect_limit = connect_seconds.str();
+    const std::string request_limit = request_seconds.str();
     int output[2];
     if (pipe(output) != 0) {
         close(config_fd);
@@ -85,8 +145,8 @@ std::string request(const pi98::Model& model, const std::string& json)
             close(headers.fd());
         const char* args[] = {
             "curl", "-q", "--config", config_path.c_str(), "--silent", "--globoff",
-            "--connect-timeout", "10", "--max-time", "90", "--data-binary", "@-",
-            "--write-out", "\n%{http_code}", "--url", model.url.c_str(),
+            "--connect-timeout", connect_limit.c_str(), "--max-time", request_limit.c_str(), "--data-binary", "@-",
+            "--write-out", report_format, "--url", model.url.c_str(),
             plain_http ? "--noproxy" : 0, plain_http ? "*" : 0, 0
         };
         char* argv[sizeof(args) / sizeof(args[0])];
@@ -131,21 +191,22 @@ std::string request(const pi98::Model& model, const std::string& json)
         throw std::runtime_error("Model response exceeds 4 MiB");
     if (read_error || waited < 0 || !WIFEXITED(status))
         throw std::runtime_error("Could not read the model response from curl");
-    if (WEXITSTATUS(status) == 127)
+    const int exit_code = WEXITSTATUS(status);
+    if (exit_code == 127)
         throw std::runtime_error("Cannot find or start curl on PATH");
-    if (WEXITSTATUS(status) != 0) {
+    if (exit_code == 28)
+        throw std::runtime_error(timeout_message(parse_curl_report(result), model, plain_http));
+    if (exit_code != 0) {
         std::ostringstream error;
-        error << "curl failed (exit " << WEXITSTATUS(status) << "); check network and TLS configuration";
+        error << "curl failed (exit " << exit_code << "); check network and TLS configuration";
         throw std::runtime_error(error.str());
     }
-    if (result.size() < 4)
-        throw std::runtime_error("Missing HTTP status from curl");
-    const std::string footer = result.substr(result.size() - 4);
-    if (footer[0] != '\n' || footer.find_first_not_of("0123456789", 1) != std::string::npos)
-        throw std::runtime_error("Invalid HTTP status from curl");
-    if (footer[1] != '2')
-        throw std::runtime_error("Model endpoint returned HTTP " + footer.substr(1));
-    return result.substr(0, result.size() - 4);
+    const CurlReport report = parse_curl_report(result);
+    if (report.code.empty())
+        throw std::runtime_error("Missing or invalid HTTP status from curl");
+    if (report.code[0] != '2')
+        throw std::runtime_error("Model endpoint returned HTTP " + report.code);
+    return result.substr(0, report.body_end);
 }
 
 } // namespace

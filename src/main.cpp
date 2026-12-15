@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.1.1"
+#define PI98_VERSION "0.1.2"
 #endif
 
 namespace {

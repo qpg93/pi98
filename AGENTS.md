@@ -14,6 +14,7 @@ Prefix plan filenames under `docs/` with their creation time in UTC: `YYYY-MM-DD
 - Use ISO C++98 and POSIX APIs available on CentOS 6. Do not require newer C++ standards, GNU extensions in C++ code, package managers, or build-time downloads. Avoid non-POSIX features in shell scripts.
 - Add offline tests for behavior changes. Use synthetic or redacted fixtures for model responses; never require an API key or live service in the default test suite.
 - Strict builds with modern GCC and Clang are useful but do not prove GCC 4.4.7 or CentOS 6 compatibility. Report which environments were actually tested.
+- For machine-specific deployment instructions, check `.pi/local-deployment.md` if it exists. Keep that file untracked.
 
 ## Boundaries for future features
 

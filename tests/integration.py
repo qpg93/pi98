@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 def main():
     binary = Path(sys.argv[1]).resolve()
     requests = []
+    release_stall = threading.Event()
 
     class Endpoint(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -33,6 +34,13 @@ def main():
             elif prompt == 'invalid':
                 self.send_response(200)
                 body = b'{}'
+            elif prompt == 'stall':
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'private partial body')
+                self.wfile.flush()
+                release_stall.wait(5)
+                return
             else:
                 self.send_response(200)
                 body = json.dumps({'choices': [{'message': {'content': 'fixture answer'}}]}).encode()
@@ -134,6 +142,18 @@ def main():
             assert len(requests) == previous_count + 1
             assert 'Expected text' in run('invalid', status=1).stderr
             previous_count = len(requests)
+            stall = copy.deepcopy(models)
+            stall['providers']['local'].update(connectTimeoutSeconds=1, requestTimeoutSeconds=1)
+            models_file.write_text(json.dumps(stall))
+            try:
+                failure = run('stall', status=1)
+            finally:
+                release_stall.set()
+            assert 'after the HTTP response started' in failure.stderr and 'curl exit 28' in failure.stderr
+            assert 'connect limit 1s, request limit 1s' in failure.stderr
+            assert 'private partial body' not in failure.stderr + failure.stdout
+            assert len(requests) == previous_count + 1
+            previous_count = len(requests)
 
             changed = copy.deepcopy(models)
             provider = changed['providers']['local']
@@ -170,12 +190,21 @@ def main():
             fake_curl.write_text(
                 '#!/bin/sh\n'
                 'printf \'%s\\n\' "$@" > "$TEST_CURL_ARGS"\n'
-                'printf \'%s\\n200\' \'{"choices":[{"message":{"content":"fake answer"}}]}\'\n'
+                'printf \'run\\n\' >> "$TEST_CURL_RUNS"\n'
+                'case ${TEST_CURL_EXIT:-0} in\n'
+                '0) printf \'%s\\nPI98_CURL_REPORT 200 0.01 0.02 0.03\' '
+                '\'{"choices":[{"message":{"content":"fake answer"}}]}\';;\n'
+                '*) printf \'mock private response\'; '
+                'if [ -n "$TEST_CURL_REPORT" ]; then printf \'\\nPI98_CURL_REPORT %s\' "$TEST_CURL_REPORT"; fi;;\n'
+                'esac\n'
+                'exit "${TEST_CURL_EXIT:-0}"\n'
             )
             fake_curl.chmod(0o700)
             args_file = home / 'curl-arguments'
+            runs_file = home / 'curl-runs'
             original_path = env['PATH']
-            env.update(PATH=str(fake_bin) + os.pathsep + original_path, TEST_CURL_ARGS=str(args_file))
+            env.update(PATH=str(fake_bin) + os.pathsep + original_path, TEST_CURL_ARGS=str(args_file),
+                       TEST_CURL_RUNS=str(runs_file), TEST_CURL_EXIT='0', TEST_CURL_REPORT='')
             provider['allowInsecureHttp'] = True
             models_file.write_text(json.dumps(changed))
             assert 'plain HTTP' in run('--check-config').stderr and not args_file.exists()
@@ -184,15 +213,49 @@ def main():
             args = args_file.read_text().splitlines()
             assert args[args.index('--url') + 1] == 'http://example.invalid:8000/v1/chat/completions'
             assert args[args.index('--noproxy') + 1] == '*'
+            assert args[args.index('--connect-timeout') + 1] == '30'
+            assert args[args.index('--max-time') + 1] == '120'
             assert 'fixture-key' not in '\n'.join(args)
 
             provider['models'][1]['baseUrl'] = 'https://example.invalid/v1'
+            for bad in (0, 121, 2.5, '30', None):
+                provider['connectTimeoutSeconds'] = bad
+                models_file.write_text(json.dumps(changed))
+                assert 'connectTimeoutSeconds must be an integer from 1 to 120' in run('--check-config', status=1).stderr
+            provider['connectTimeoutSeconds'] = 45
+            for bad in (0, 601, 2.5, '120'):
+                provider['requestTimeoutSeconds'] = bad
+                models_file.write_text(json.dumps(changed))
+                assert 'requestTimeoutSeconds must be an integer from 1 to 600' in run('--check-config', status=1).stderr
+            provider['requestTimeoutSeconds'] = 44
+            models_file.write_text(json.dumps(changed))
+            assert 'must not be shorter than connectTimeoutSeconds' in run('--check-config', status=1).stderr
+            provider['requestTimeoutSeconds'] = 150
             models_file.write_text(json.dumps(changed))
             reply = run('test the HTTPS transport')
             assert reply.stdout == 'fake answer\n' and not reply.stderr
             args = args_file.read_text().splitlines()
             assert args[args.index('--url') + 1] == 'https://example.invalid/v1/chat/completions'
-            assert not {'-k', '--insecure', '--noproxy', '-L', '--location'}.intersection(args)
+            assert not {'-k', '--insecure', '--noproxy', '-L', '--location', '--retry'}.intersection(args)
+            assert args[args.index('--connect-timeout') + 1] == '45'
+            assert args[args.index('--max-time') + 1] == '150'
+            env['TEST_CURL_EXIT'] = '28'
+            reports = {
+                '000 0 0 0': 'during DNS or TCP connection setup',
+                '000 0.1 0 0': 'before HTTPS setup completed',
+                '000 0.1 0.2 0': 'after connecting, before an HTTP response arrived',
+                '200 0.1 0.2 0.3': 'after the HTTP response started',
+                '000 invalid': 'phase unknown',
+                '': 'phase unknown',
+            }
+            for report, phase in reports.items():
+                env['TEST_CURL_REPORT'] = report
+                runs = runs_file.read_text().count('run\n')
+                failed = run('test timeout', status=1)
+                assert phase in failed.stderr and 'curl exit 28' in failed.stderr
+                assert 'connect limit 45s, request limit 150s' in failed.stderr
+                assert 'mock private response' not in failed.stdout + failed.stderr and 'example.invalid' not in failed.stderr
+                assert runs_file.read_text().count('run\n') == runs + 1
             env['PATH'] = original_path
             models_file.write_text(json.dumps(models) + 'unexpected fixture text')
             assert 'Invalid JSON' in run('--check-config', status=1).stderr

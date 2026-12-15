@@ -12,6 +12,8 @@ struct Model {
     std::string id;
     std::string url;
     bool remote_http;
+    unsigned int connect_timeout_seconds;
+    unsigned int request_timeout_seconds;
     picojson::object headers;
 };
 

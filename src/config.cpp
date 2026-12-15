@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 namespace pi98 {
@@ -33,6 +34,21 @@ std::string text_field(const object& obj, const char* key)
     if (!field->is<std::string>())
         throw std::runtime_error(std::string(key) + " must be a string");
     return field->get<std::string>();
+}
+
+unsigned int timeout_field(const object& obj, const char* key, unsigned int fallback, unsigned int maximum)
+{
+    const value* field = member(obj, key);
+    if (!field)
+        return fallback;
+    if (field->is<double>()) {
+        const double number = field->get<double>();
+        if (number >= 1 && number <= maximum && number == static_cast<unsigned int>(number))
+            return static_cast<unsigned int>(number);
+    }
+    std::ostringstream error;
+    error << "Provider " << key << " must be an integer from 1 to " << maximum;
+    throw std::runtime_error(error.str());
 }
 
 object read_config(const std::string& dir, const char* name, bool optional)
@@ -232,6 +248,10 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const std::string model_url = text_field(*m, "baseUrl");
     result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url,
                           allow_insecure_http && allow_insecure_http->get<bool>(), result.remote_http);
+    result.connect_timeout_seconds = timeout_field(p, "connectTimeoutSeconds", 30, 120);
+    result.request_timeout_seconds = timeout_field(p, "requestTimeoutSeconds", 120, 600);
+    if (result.request_timeout_seconds < result.connect_timeout_seconds)
+        throw std::runtime_error("Provider requestTimeoutSeconds must not be shorter than connectTimeoutSeconds");
     add_headers(result.headers, p);
     add_headers(result.headers, *m);
     for (object::iterator it = result.headers.begin(); it != result.headers.end(); ++it) {

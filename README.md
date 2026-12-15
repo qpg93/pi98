@@ -90,6 +90,21 @@ Plain HTTP bypasses forward proxies. Credentials, prompts, and tool results trav
 
 A CentOS 6 user verified model replies, `/skills`, and `/quit` with the v0.1.0 release candidate. Paginated reads were verified on CentOS 7.7 with GCC 4.8.5 using a loopback model fixture. Workspace tool execution is covered by modern GCC and Clang CI but has not been confirmed on that CentOS 6 host.
 
+### Diagnose and adjust network timeouts
+
+For a slow remote gateway, optionally set these fields on its provider in `models.json`:
+
+```json
+{
+  "connectTimeoutSeconds": 45,
+  "requestTimeoutSeconds": 150
+}
+```
+
+The connection limit covers DNS, TCP, and TLS setup. It defaults to 30 seconds and accepts integers from 1 to 120. The request limit covers the entire transfer. It defaults to 120 seconds, accepts integers from 1 to 600, and cannot be shorter than the connection limit.
+
+On curl exit 28, Pi98 reports the latest phase curl recorded. A longer deadline can help a slow connection, but it cannot fix an unreachable endpoint. Pi98 does not automatically retry or resend requests, including tool results. `--check-config` validates the settings without contacting the gateway.
+
 ## Use Agent Skills
 
 Pi98 can reuse directory-form Pi `SKILL.md` files. Discover skills with `./build/pi98 --list-skills`, or type `/skills` during chat. To invoke a skill in chat, enter `/skill:<name> [request]`. For a one-shot request, pass `--skill PATH` with a skill directory or its `SKILL.md`.
