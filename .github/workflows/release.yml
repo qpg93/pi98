@@ -1,8 +1,8 @@
-name: Publish release candidate
+name: Publish release
 
 on:
   push:
-    tags: ['v*-rc.*']
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -23,8 +23,8 @@ jobs:
           CXX: g++
         run: |
           tag="$GITHUB_REF_NAME"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
-            printf '%s\n' 'Invalid release candidate tag' >&2
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            printf '%s\n' 'Invalid version tag; expected vX.Y.Z or vX.Y.Z-rc.N' >&2
             exit 1
           fi
           version="${tag#v}"
@@ -64,14 +64,14 @@ jobs:
         with:
           name: release-assets
           path: release-assets
-      - name: Verify assets and publish prerelease
+      - name: Verify assets and publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          This Pi98 release candidate adds per-provider `allowInsecureHttp: true` for trusted HTTP-only gateways. HTTPS remains the default for remote endpoints. Plain HTTP sends credentials, prompts, and tool results unencrypted.
+          Pi98 supports per-provider `allowInsecureHttp: true` for trusted HTTP-only gateways. HTTPS remains the default for remote endpoints. Plain HTTP sends credentials, prompts, and tool results unencrypted.
 
           Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
 
@@ -79,7 +79,12 @@ jobs:
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          The prebuilt x86-64 executable was built and tested on the Ubuntu 24.04 runner. Use the source bundle on CentOS 6. GCC 4.4.7 and CentOS 6 host testing are still pending.
+          **Verification:** A CentOS 6 user confirmed model replies, `/skills`, and `/quit` with the v0.1.0 release candidate. Workspace tool execution was tested in modern Linux CI, not on that CentOS 6 host. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
           NOTES
+          if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
+            release_type=(--prerelease)
+          else
+            release_type=(--latest)
+          fi
           gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "Pi98 $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/pi98-release.md"
+            --verify-tag "${release_type[@]}" --title "Pi98 $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/pi98-release.md"

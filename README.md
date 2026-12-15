@@ -88,7 +88,7 @@ For example, set these two fields on your gateway provider and keep its existing
 
 Plain HTTP bypasses forward proxies. Credentials, prompts, and tool results travel unencrypted. Pi98 warns when you select a remote HTTP endpoint, including during `--check-config`.
 
-Modern GCC and Clang CI checks do not prove compatibility with GCC 4.4.7 or CentOS 6.
+A CentOS 6 user verified model replies, `/skills`, and `/quit` with the v0.1.0 release candidate. Workspace tool execution is covered by modern GCC and Clang CI and has not been confirmed on that CentOS 6 host.
 
 ## Use Agent Skills
 
