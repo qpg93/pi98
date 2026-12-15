@@ -62,7 +62,7 @@ std::string request(const pi98::Model& model, const std::string& json)
     std::ostringstream path;
     path << "/proc/self/fd/" << config_fd;
     const std::string config_path = path.str();
-    const bool loopback = model.url.compare(0, 7, "http://") == 0;
+    const bool plain_http = model.url.compare(0, 7, "http://") == 0;
     int output[2];
     if (pipe(output) != 0) {
         close(config_fd);
@@ -87,7 +87,7 @@ std::string request(const pi98::Model& model, const std::string& json)
             "curl", "-q", "--config", config_path.c_str(), "--silent", "--globoff",
             "--connect-timeout", "10", "--max-time", "90", "--data-binary", "@-",
             "--write-out", "\n%{http_code}", "--url", model.url.c_str(),
-            loopback ? "--noproxy" : 0, loopback ? "*" : 0, 0
+            plain_http ? "--noproxy" : 0, plain_http ? "*" : 0, 0
         };
         char* argv[sizeof(args) / sizeof(args[0])];
         for (unsigned int i = 0; i < sizeof(args) / sizeof(args[0]); ++i)

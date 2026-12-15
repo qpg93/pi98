@@ -71,7 +71,9 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          This Pi98 release candidate adds directory-form Agent Skills and approved workspace tools. Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
+          This Pi98 release candidate adds per-provider `allowInsecureHttp: true` for trusted HTTP-only gateways. HTTPS remains the default for remote endpoints. Plain HTTP sends credentials, prompts, and tool results unencrypted.
+
+          Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
 
           Run `./pi98 --list-skills` to discover local skills. Use `./pi98 --tools` for `read`, `write`, `edit`, and `bash`, and add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling. Each tool action requires approval. Bash is not sandboxed.
 

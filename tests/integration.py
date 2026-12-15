@@ -153,9 +153,47 @@ def main():
             models_file.write_text(json.dumps(changed))
             assert 'Unsupported API' in run('--check-config', status=1).stderr
             provider['api'] = 'openai-completions'
-            provider['models'][1]['baseUrl'] = 'http://example.invalid/v1'
+            provider['models'][1]['baseUrl'] = 'http://example.invalid:8000/v1/'
+            models_file.write_text(json.dumps(changed))
+            assert 'allowInsecureHttp: true' in run('--check-config', status=1).stderr
+            provider['allowInsecureHttp'] = False
             models_file.write_text(json.dumps(changed))
             assert 'Use HTTPS' in run('--check-config', status=1).stderr
+            provider['allowInsecureHttp'] = 'true'
+            models_file.write_text(json.dumps(changed))
+            assert 'must be a boolean' in run('--check-config', status=1).stderr
+
+            # Observe curl arguments without attempting a remote connection.
+            fake_bin = home / 'fake-bin'
+            fake_bin.mkdir()
+            fake_curl = fake_bin / 'curl'
+            fake_curl.write_text(
+                '#!/bin/sh\n'
+                'printf \'%s\\n\' "$@" > "$TEST_CURL_ARGS"\n'
+                'printf \'%s\\n200\' \'{"choices":[{"message":{"content":"fake answer"}}]}\'\n'
+            )
+            fake_curl.chmod(0o700)
+            args_file = home / 'curl-arguments'
+            original_path = env['PATH']
+            env.update(PATH=str(fake_bin) + os.pathsep + original_path, TEST_CURL_ARGS=str(args_file))
+            provider['allowInsecureHttp'] = True
+            models_file.write_text(json.dumps(changed))
+            assert 'plain HTTP' in run('--check-config').stderr and not args_file.exists()
+            reply = run('test the HTTP transport')
+            assert reply.stdout == 'fake answer\n' and 'plain HTTP' in reply.stderr
+            args = args_file.read_text().splitlines()
+            assert args[args.index('--url') + 1] == 'http://example.invalid:8000/v1/chat/completions'
+            assert args[args.index('--noproxy') + 1] == '*'
+            assert 'fixture-key' not in '\n'.join(args)
+
+            provider['models'][1]['baseUrl'] = 'https://example.invalid/v1'
+            models_file.write_text(json.dumps(changed))
+            reply = run('test the HTTPS transport')
+            assert reply.stdout == 'fake answer\n' and not reply.stderr
+            args = args_file.read_text().splitlines()
+            assert args[args.index('--url') + 1] == 'https://example.invalid/v1/chat/completions'
+            assert not {'-k', '--insecure', '--noproxy', '-L', '--location'}.intersection(args)
+            env['PATH'] = original_path
             models_file.write_text(json.dumps(models) + 'unexpected fixture text')
             assert 'Invalid JSON' in run('--check-config', status=1).stderr
             assert len(requests) == previous_count

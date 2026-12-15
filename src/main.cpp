@@ -180,6 +180,8 @@ int main(int argc, char* argv[])
             return 0;
         }
         const pi98::Model selected = pi98::load_model(dir, provider, model);
+        if (selected.remote_http)
+            std::cerr << "pi98: warning: plain HTTP exposes credentials, prompts, and tool results to the network\n";
         if (check) {
             std::cout << "Configuration OK (openai-completions)\n";
             return 0;

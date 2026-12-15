@@ -141,11 +141,11 @@ bool loopback_host(const std::string& host)
     return false;
 }
 
-std::string endpoint(std::string base)
+std::string endpoint(std::string base, bool allow_insecure_http, bool& remote_http)
 {
     const bool https = base.compare(0, 8, "https://") == 0;
     if (!https && base.compare(0, 7, "http://") != 0)
-        throw std::runtime_error("baseUrl must use HTTPS (HTTP is allowed only on loopback)");
+        throw std::runtime_error("baseUrl must use https:// or http://");
     for (std::string::size_type i = 0; i < base.size(); ++i) {
         const unsigned char c = static_cast<unsigned char>(base[i]);
         if (c <= 32 || c == 127 || c == '\\' || c == '?' || c == '#')
@@ -155,8 +155,9 @@ std::string endpoint(std::string base)
     const std::string host = base.substr(start, base.find('/', start) - start);
     if (host.empty() || host.find_first_of("@%") != std::string::npos)
         throw std::runtime_error("baseUrl must contain a host without embedded credentials");
-    if (!https && !loopback_host(host))
-        throw std::runtime_error("Use HTTPS for a non-loopback baseUrl");
+    remote_http = !https && !loopback_host(host);
+    if (remote_http && !allow_insecure_http)
+        throw std::runtime_error("Use HTTPS for a non-loopback baseUrl, or set allowInsecureHttp: true on the provider to opt in");
     while (base.size() > start && base[base.size() - 1] == '/')
         base.erase(base.size() - 1);
     return base + "/chat/completions";
@@ -225,8 +226,12 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const std::string model_api = text_field(*m, "api");
     if ((model_api.empty() ? text_field(p, "api") : model_api) != "openai-completions")
         throw std::runtime_error("Unsupported API; Pi98 currently requires openai-completions");
+    const value* allow_insecure_http = member(p, "allowInsecureHttp");
+    if (allow_insecure_http && !allow_insecure_http->is<bool>())
+        throw std::runtime_error("Provider allowInsecureHttp must be a boolean");
     const std::string model_url = text_field(*m, "baseUrl");
-    result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url);
+    result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url,
+                          allow_insecure_http && allow_insecure_http->get<bool>(), result.remote_http);
     add_headers(result.headers, p);
     add_headers(result.headers, *m);
     for (object::iterator it = result.headers.begin(); it != result.headers.end(); ++it) {

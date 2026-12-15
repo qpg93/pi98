@@ -11,6 +11,7 @@ struct Model {
     std::string provider;
     std::string id;
     std::string url;
+    bool remote_http;
     picojson::object headers;
 };
 

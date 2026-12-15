@@ -71,7 +71,22 @@ The last command starts terminal chat; use `/clear` to reset the in-memory conve
 - Configure an explicit provider and model with `api: "openai-completions"`. Set `baseUrl` to the API root (typically ending in `/v1`), not the full `/chat/completions` URL. Model-level `api` and `baseUrl` override provider values.
 - `apiKey` accepts a literal, `$NAME`, or `${NAME}`. An explicitly configured `Authorization` header takes precedence over the default Bearer header. Provider and model `headers` support the same credential syntax; model headers override provider headers. Credential commands (`!command`) are rejected, never executed.
 - Pi98 does not use Pi's `auth.json`, OAuth login, built-in model catalog, API extensions, other API protocols, or thinking settings. Unrelated settings and model metadata are ignored.
-- For remote endpoints, use HTTPS with normal certificate verification. Plain HTTP is allowed only for loopback, and redirects are not followed. Each chat turn sends the current conversation to the configured endpoint. Pi98 does not automatically send any local files.
+- Use HTTPS for remote endpoints whenever possible. TLS certificate verification stays enabled, and Pi98 does not follow redirects. Each chat turn sends the current conversation to the configured endpoint. Local files are not sent automatically.
+
+### Use an HTTP-only gateway
+
+Loopback HTTP works without any extra setting. For a remote HTTP-only gateway on a trusted network, add `"allowInsecureHttp": true` next to `baseUrl` in the provider object in `models.json`. It applies to that provider, including models with their own `baseUrl`. The default is `false`.
+
+For example, set these two fields on your gateway provider and keep its existing `api`, `apiKey`, and `models` settings:
+
+```json
+{
+  "baseUrl": "http://192.168.1.10:8000/v1",
+  "allowInsecureHttp": true
+}
+```
+
+Plain HTTP bypasses forward proxies. Credentials, prompts, and tool results travel unencrypted. Pi98 warns when you select a remote HTTP endpoint, including during `--check-config`.
 
 Modern GCC and Clang CI checks do not prove compatibility with GCC 4.4.7 or CentOS 6.
 
