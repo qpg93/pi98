@@ -143,5 +143,6 @@ Without `--tools`, Pi98 remains a text-only client. Tool mode needs a terminal a
 - [Paginated workspace reads](docs/2026-12-15T133224Z-paginated-read-plan.md)
 - [Model transport timeouts](docs/2026-12-15T134104Z-network-timeout-plan.md)
 - [In-session model switching](docs/2026-12-15T153023Z-model-switch-plan.md)
+- [Default text streaming](docs/2026-12-15T160006Z-streaming-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
