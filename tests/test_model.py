@@ -44,12 +44,12 @@ class Gateway(BaseHTTPRequestHandler):
 class Terminal:
     prompt = b'\r\n> '
 
-    def __init__(self, binary, workspace, config):
+    def __init__(self, binary, workspace, config, flags=('--tools',)):
         self.master, slave = pty.openpty()
         try:
             env = dict(os.environ)
             env.pop('PI98_TEST_MISSING_MODEL_KEY', None)
-            self.child = subprocess.Popen([binary, '--agent-dir', config, '--tools'], cwd=workspace,
+            self.child = subprocess.Popen([binary, '--agent-dir', config] + list(flags), cwd=workspace,
                                           env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         except Exception:
             os.close(self.master)

@@ -85,6 +85,7 @@ def main():
 
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            assert request['stream'] is False
             messages = request['messages']
             scenario = messages[0]['content']
             recorded.setdefault(scenario, []).append(request)
@@ -140,7 +141,7 @@ def main():
                 return [message['content'] for message in responses]
 
             output = run('files', ['no', 'yes', 'yes', 'yes'])
-            assert 'fixture finished' in output and '--- added bytes ---' in output
+            assert 'fixture finished' in output and '--- added bytes ---' in output and '--tools uses buffered replies' in output
             values = results('files', 8)
             assert values[0].startswith('Denied') and values[1] == 'old\n'
             assert values[2].startswith('File saved') and sample.read_text() == 'new\n'
@@ -175,7 +176,7 @@ def main():
 
             assert 'Tool call limit exceeded' in run('limit', [], status=1)
             assert len(recorded['limit']) == 1
-            denied = subprocess.run([str(binary), 'unavailable'], cwd=work, env=env, capture_output=True,
+            denied = subprocess.run([str(binary), '--no-stream', 'unavailable'], cwd=work, env=env, capture_output=True,
                                     text=True, input='', timeout=5)
             assert denied.returncode == 1 and '--tools is not enabled' in denied.stderr
             assert 'tools' not in recorded['unavailable'][0] and not (work / 'unauthorized.txt').exists()

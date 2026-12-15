@@ -66,6 +66,12 @@ Set the referenced environment variable in your shell without putting its value 
 
 The last command starts terminal chat; use `/clear` to reset the in-memory conversation and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
 
+### Streaming replies
+
+Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
+
+Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Reasoning deltas are not displayed. `--tools` uses the existing buffered mode; combining `--stream` with `--tools` is an error.
+
 ### Switch models during chat
 
 Type `/model` to list the models declared in `models.json` and see the current selection. Use `/model <id>` to switch within the current provider or `/model <provider> <id>` to switch to another provider. IDs are exact and may contain `/`. Listing and switching are local operations and do not change your default settings.

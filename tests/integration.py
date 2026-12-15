@@ -79,7 +79,7 @@ def main():
 
             def run(*args, input_text='', status=0):
                 execution = subprocess.run(
-                    [str(binary), *args], env=env, input=input_text,
+                    [str(binary), '--no-stream', *args], env=env, input=input_text,
                     text=True, capture_output=True, timeout=10, cwd=workspace,
                 )
                 assert execution.returncode == status, execution

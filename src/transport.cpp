@@ -1,4 +1,6 @@
 #include "pi98.hpp"
+#include "local.hpp"
+#include "stream.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -7,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -36,6 +39,81 @@ private:
     TempFile& operator=(const TempFile&);
     std::FILE* file_;
 };
+
+volatile sig_atomic_t interrupted = 0;
+
+void interrupt_request(int)
+{
+    interrupted = 1;
+}
+
+class Interrupt {
+public:
+    explicit Interrupt(bool enabled) : enabled_(enabled)
+    {
+        if (!enabled_)
+            return;
+        interrupted = 0;
+        struct sigaction action;
+        action.sa_handler = interrupt_request;
+        action.sa_flags = 0;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGINT, &action, &previous_) != 0)
+            throw std::runtime_error("Could not enable request cancellation");
+    }
+
+    ~Interrupt() { if (enabled_) sigaction(SIGINT, &previous_, 0); }
+    void check() const { if (enabled_ && interrupted) throw RequestCancelled(); }
+private:
+    Interrupt(const Interrupt&);
+    Interrupt& operator=(const Interrupt&);
+    bool enabled_;
+    struct sigaction previous_;
+};
+
+class CurlChild {
+public:
+    explicit CurlChild(pid_t pid) : pid_(pid) {}
+    ~CurlChild()
+    {
+        if (pid_ > 0) {
+            kill(pid_, SIGKILL);
+            int status;
+            while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
+        }
+    }
+
+    int wait(const Interrupt& interrupt)
+    {
+        for (;;) {
+            interrupt.check();
+            int status = 0;
+            if (waitpid(pid_, &status, 0) == pid_) {
+                pid_ = -1;
+                interrupt.check();
+                if (!WIFEXITED(status))
+                    throw std::runtime_error("Could not read the model response from curl");
+                return WEXITSTATUS(status);
+            }
+            if (errno != EINTR) {
+                if (errno == ECHILD)
+                    pid_ = -1;
+                throw std::runtime_error("Could not collect curl status");
+            }
+        }
+    }
+private:
+    CurlChild(const CurlChild&);
+    CurlChild& operator=(const CurlChild&);
+    pid_t pid_;
+};
+
+std::string descriptor_path(int fd)
+{
+    std::ostringstream path;
+    path << "/proc/self/fd/" << fd;
+    return path.str();
+}
 
 std::string header_option(const std::string& text)
 {
@@ -102,96 +180,113 @@ std::string timeout_message(const CurlReport& report, const Model& model, bool p
     return message.str();
 }
 
-std::string request(const pi98::Model& model, const std::string& json)
+std::string request(const pi98::Model& model, const std::string& json, EventStream* stream = 0)
 {
     if (json.size() > 1024UL * 1024UL)
         throw std::runtime_error("The conversation exceeds the 1 MiB request limit; start a new chat");
+    const Interrupt interrupt(stream != 0);
     std::string config = header_option("Content-Type: application/json");
+    if (stream && !model.headers.count("accept"))
+        config += header_option("Accept: text/event-stream");
     for (picojson::object::const_iterator it = model.headers.begin(); it != model.headers.end(); ++it)
         config += header_option(it->first + ": " + it->second.get<std::string>());
     TempFile headers(config);
     TempFile body(json);
-    const int config_fd = fcntl(headers.fd(), F_DUPFD, 3);
-    if (config_fd < 0)
+    Fd config_fd(fcntl(headers.fd(), F_DUPFD, 3));
+    if (config_fd.get() < 0)
         throw std::runtime_error("Cannot prepare the curl configuration descriptor");
-    std::ostringstream path;
-    path << "/proc/self/fd/" << config_fd;
-    const std::string config_path = path.str();
+    const std::string config_path = descriptor_path(config_fd.get());
     const bool plain_http = model.url.compare(0, 7, "http://") == 0;
     std::ostringstream connect_seconds, request_seconds;
     connect_seconds << model.connect_timeout_seconds;
     request_seconds << model.request_timeout_seconds;
     const std::string connect_limit = connect_seconds.str();
     const std::string request_limit = request_seconds.str();
-    int output[2];
-    if (pipe(output) != 0) {
-        close(config_fd);
-        throw std::runtime_error("Cannot capture curl output");
+    const char* args[] = {
+        "curl", "-q", "--config", config_path.c_str(), "--silent", "--globoff",
+        "--connect-timeout", connect_limit.c_str(), "--max-time", request_limit.c_str(), "--data-binary", "@-",
+        "--write-out", report_format, "--url", model.url.c_str()
+    };
+    std::vector<char*> argv;
+    for (unsigned int i = 0; i < sizeof(args) / sizeof(args[0]); ++i)
+        argv.push_back(const_cast<char*>(args[i]));
+    if (stream) {
+        argv.push_back(const_cast<char*>("--no-buffer"));
+        // Older curl builds can buffer --dump-header even with --no-buffer.
+        argv.push_back(const_cast<char*>("--include"));
     }
-    const pid_t child = fork();
-    if (child == 0) {
-        close(output[0]);
+    if (plain_http) {
+        argv.push_back(const_cast<char*>("--noproxy"));
+        argv.push_back(const_cast<char*>("*"));
+    }
+    argv.push_back(0);
+    int output[2];
+    if (pipe(output) != 0)
+        throw std::runtime_error("Cannot capture curl output");
+    Fd source(output[0]), sink(output[1]);
+    interrupt.check();
+    const pid_t pid = fork();
+    if (pid == 0) {
+        source.reset(-1);
         const int quiet = open("/dev/null", O_WRONLY);
         if (quiet < 0 || dup2(body.fd(), STDIN_FILENO) < 0 ||
-            dup2(output[1], STDOUT_FILENO) < 0 || dup2(quiet, STDERR_FILENO) < 0)
+            dup2(sink.get(), STDOUT_FILENO) < 0 || dup2(quiet, STDERR_FILENO) < 0)
             _exit(126);
         if (quiet > STDERR_FILENO)
             close(quiet);
-        if (output[1] > STDERR_FILENO)
-            close(output[1]);
+        if (sink.get() > STDERR_FILENO)
+            sink.reset(-1);
         if (body.fd() > STDERR_FILENO)
             close(body.fd());
         if (headers.fd() > STDERR_FILENO)
             close(headers.fd());
-        const char* args[] = {
-            "curl", "-q", "--config", config_path.c_str(), "--silent", "--globoff",
-            "--connect-timeout", connect_limit.c_str(), "--max-time", request_limit.c_str(), "--data-binary", "@-",
-            "--write-out", report_format, "--url", model.url.c_str(),
-            plain_http ? "--noproxy" : 0, plain_http ? "*" : 0, 0
-        };
-        char* argv[sizeof(args) / sizeof(args[0])];
-        for (unsigned int i = 0; i < sizeof(args) / sizeof(args[0]); ++i)
-            argv[i] = const_cast<char*>(args[i]);
-        execvp(argv[0], argv);
+        execvp(argv[0], &argv[0]);
         _exit(127);
     }
-    close(config_fd);
-    close(output[1]);
-    if (child < 0) {
-        close(output[0]);
+    if (pid < 0)
         throw std::runtime_error("Cannot start curl");
-    }
+    CurlChild child(pid);
+    config_fd.reset(-1);
+    sink.reset(-1);
+
     std::string result;
+    std::string::size_type scanned = 0;
+    StreamHeader header = header_pending;
     char buffer[8192];
-    bool read_error = false;
-    bool too_large = false;
     for (;;) {
-        const ssize_t count = read(output[0], buffer, sizeof(buffer));
+        interrupt.check();
+        if (stream) {
+            struct pollfd channel;
+            channel.fd = source.get();
+            channel.events = POLLIN;
+            channel.revents = 0;
+            const int ready = poll(&channel, 1, 100);
+            if (!ready || (ready < 0 && errno == EINTR))
+                continue;
+            if (ready < 0)
+                throw std::runtime_error("Could not poll the model stream");
+        }
+        const ssize_t count = read(source.get(), buffer, sizeof(buffer));
         if (count < 0 && errno == EINTR)
             continue;
-        if (count <= 0) {
-            read_error = count < 0;
+        if (count < 0)
+            throw std::runtime_error("Could not read the model response from curl");
+        if (!count)
             break;
-        }
         result.append(buffer, static_cast<std::string::size_type>(count));
-        if (result.size() > 4UL * 1024UL * 1024UL) {
-            too_large = true;
-            break;
+        if (result.size() > 4UL * 1024UL * 1024UL)
+            throw std::runtime_error("Model response exceeds 4 MiB");
+        if (stream) {
+            if (header == header_pending)
+                header = stream_response_header(result, !plain_http, scanned);
+            if (header == header_sse) {
+                interrupt.check();
+                stream->feed(result.data() + scanned, result.size() - scanned);
+                scanned = result.size();
+            }
         }
     }
-    close(output[0]);
-    if (too_large || read_error)
-        kill(child, SIGKILL);
-    int status = 0;
-    pid_t waited;
-    do {
-        waited = waitpid(child, &status, 0);
-    } while (waited < 0 && errno == EINTR);
-    if (too_large)
-        throw std::runtime_error("Model response exceeds 4 MiB");
-    if (read_error || waited < 0 || !WIFEXITED(status))
-        throw std::runtime_error("Could not read the model response from curl");
-    const int exit_code = WEXITSTATUS(status);
+    const int exit_code = child.wait(interrupt);
     if (exit_code == 127)
         throw std::runtime_error("Cannot find or start curl on PATH");
     if (exit_code == 28)
@@ -206,6 +301,11 @@ std::string request(const pi98::Model& model, const std::string& json)
         throw std::runtime_error("Missing or invalid HTTP status from curl");
     if (report.code[0] != '2')
         throw std::runtime_error("Model endpoint returned HTTP " + report.code);
+    if (stream) {
+        if (header != header_sse)
+            throw std::runtime_error("Model endpoint did not return text/event-stream; use --no-stream for buffered replies");
+        return stream->finish();
+    }
     return result.substr(0, report.body_end);
 }
 
@@ -233,6 +333,16 @@ picojson::object complete(const Model& model, const picojson::array& messages,
         }
     }
     throw std::runtime_error("Expected text at choices[0].message.content in the model response");
+}
+
+std::string complete_stream(const Model& model, const picojson::array& messages, TextSink& sink)
+{
+    picojson::object payload;
+    payload["model"] = picojson::value(model.id);
+    payload["messages"] = picojson::value(messages);
+    payload["stream"] = picojson::value(true);
+    EventStream stream(sink);
+    return request(model, picojson::value(payload).serialize(), &stream);
 }
 
 } // namespace pi98

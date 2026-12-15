@@ -2,8 +2,8 @@ CXX ?= g++
 CXXFLAGS ?= -O2
 STRICT_CXXFLAGS := -std=c++98 -pedantic-errors -Wall -Wextra
 PLATFORM_CPPFLAGS := -D_FILE_OFFSET_BITS=64
-SOURCES := src/main.cpp src/config.cpp src/transport.cpp src/local.cpp src/read_page.cpp src/skills.cpp src/agent.cpp src/files.cpp src/shell.cpp
-HEADERS := src/pi98.hpp src/local.hpp src/skills.hpp src/tools.hpp third_party/picojson/picojson.h
+SOURCES := src/main.cpp src/config.cpp src/transport.cpp src/stream.cpp src/local.cpp src/read_page.cpp src/skills.cpp src/agent.cpp src/files.cpp src/shell.cpp
+HEADERS := src/pi98.hpp src/stream.hpp src/local.hpp src/skills.hpp src/tools.hpp third_party/picojson/picojson.h
 PLATFORM_LIBS := -lrt
 BUNDLE_INPUTS := $(SOURCES) $(HEADERS) third_party/picojson/LICENSE
 
@@ -23,6 +23,7 @@ test-integration: build/pi98
 	python3 tests/test_tools.py ./build/pi98
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_read.py ./build/pi98
 	python3 tests/test_model.py ./build/pi98
+	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_stream.py ./build/pi98
 
 bundle:
 	python3 tools/make_bundle.py --output dist/pi98-source.sh --version "$(VERSION)" \

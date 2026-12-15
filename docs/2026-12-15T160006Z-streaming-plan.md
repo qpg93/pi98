@@ -1,6 +1,6 @@
 # Default text streaming
 
-**Status:** Approved for implementation.
+**Status:** Implemented and verified on CentOS 7.7 with GCC 4.8.5 and curl 7.29.0. The loopback fixture verified early output, cancellation, error handling, and history retention. A live DeepSeek hello through a temporary SOCKS tunnel also completed with streamed output.
 
 ## CLI behavior
 
@@ -10,7 +10,7 @@
 
 ## Transport and display
 
-- Use the system curl with `--no-buffer`. Verify the HTTP status and `text/event-stream` content type before displaying deltas. Keep the existing credential handling, TLS verification, timeout limits, and no-retry policy.
+- Use the system curl with `--no-buffer` and `--include` so older curl releases do not buffer a separate header dump until completion. Verify the HTTP status and `text/event-stream` content type before displaying deltas. Keep the existing credential handling, TLS verification, timeout limits, and no-retry policy.
 - Parse SSE data across arbitrary transport chunks, CRLF line endings, comments, and multiline events. Display each valid text delta immediately. Ignore reasoning deltas, reject unexpected tool calls, and require an explicit `[DONE]` event before adding the final reply to history. Keep response and event sizes bounded, and never print untrusted HTTP error bodies as assistant text.
 - Keep the terminal in its existing input mode. This release does not implement a new TUI, new providers, or proxy configuration.
 

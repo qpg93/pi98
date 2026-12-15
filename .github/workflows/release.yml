@@ -39,6 +39,7 @@ jobs:
           python3 tests/test_tools.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_read.py "$sandbox/pi98"
           python3 tests/test_model.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_stream.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -73,7 +74,9 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          Interactive chat now supports `/model` to list local models, `/model <id>` to switch within the current provider, and `/model <provider> <id>` to select a different provider. Failed selections leave the current model unchanged. A change in provider, endpoint, or request headers clears prior conversation and active skill context without changing the shared settings.
+          Text replies now stream by default. Use `--no-stream` for endpoints that only return a single JSON response. `--tools` still uses buffered replies. Ctrl-C cancels an active stream without retaining its partial reply in conversation history.
+
+          Interactive chat supports `/model` to list local models, `/model <id>` to switch within the current provider, and `/model <provider> <id>` to select a different provider. Failed selections leave the current model unchanged. A change in provider, endpoint, or request headers clears prior conversation and active skill context without changing the shared settings.
 
           Pi98 reports the phase of a curl timeout and supports per-provider `connectTimeoutSeconds` and `requestTimeoutSeconds` in `models.json`. The defaults are 30 seconds for connection setup and 120 seconds for the entire request. Requests are not automatically retried.
 
@@ -87,7 +90,7 @@ jobs:
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. The model switch was exercised against two local gateways there, including transcript isolation. A CentOS 6 user previously confirmed model replies, `/skills`, and `/quit` with the v0.1.0 release candidate; model switching has not been separately tested there. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
+          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Its stock curl 7.29.0 passed a loopback fixture that withheld the end of the reply until the first delta appeared, and passed cancellation and history tests. A live DeepSeek hello also streamed successfully through a temporary SOCKS tunnel. Streaming has not been tested separately on CentOS 6. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
           NOTES
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_type=(--prerelease)
