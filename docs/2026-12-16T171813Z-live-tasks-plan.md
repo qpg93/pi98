@@ -1,6 +1,6 @@
 # Live context and task control (v0.8.0)
 
-**Status:** Implemented. Local GCC smoke, loopback, PTY and standalone bundle tests passed. Fixtures cover both output fields, output clamping, 799/1000 versus 800/1000, missing usage, mid-loop summary failure, steering, queueing, pause and repetition. Live controls apply to inline model requests, not to approvals or running commands.
+**Status:** Released in v0.8.0 (7d05745). CentOS 7, GCC/Clang CI 49861441477 and release 49861959726 passed. Both asset hashes and the deployed source matched. Local GCC smoke, loopback, PTY and standalone bundle tests passed. Fixtures cover both output fields, output clamping, 799/1000 versus 800/1000, missing usage, mid-loop summary failure, steering, queueing, pause and repetition. Live controls apply to inline model requests, not to approvals or running commands.
 
 - Measure the latest request's context separately from cumulative usage. Prefer provider usage; label estimates, including incoming tool results and streamed text. Use model `contextWindow`, a CLI override or an explicit conservative local budget when the provider configuration omits the window. Do not confuse a completion limit with the context window.
 - Honor `maxTokens` separately as a per-request output cap, including summaries, with `compat.maxTokensField` and a command-line override. Clamp configured output to estimated available space when a window is known. Display both limits. Never use the output cap as the context denominator.

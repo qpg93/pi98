@@ -139,6 +139,16 @@ std::string UsageStats::status(unsigned int window) const
     return current() < 0 ? "" : meter(current(), window, context_ < 0);
 }
 
+std::string UsageStats::price(const Model& model) const
+{
+    if (incomplete_ || !requests_ || model.input_price < 0 || model.output_price < 0)
+        return "";
+    std::ostringstream out;
+    out << "~$" << std::fixed << std::setprecision(6)
+        << (totals_.input * model.input_price + totals_.output * model.output_price) / 1000000;
+    return out.str();
+}
+
 std::string UsageStats::report(const Model& model) const
 {
     const unsigned int window = model.context_window;
@@ -153,6 +163,8 @@ std::string UsageStats::report(const Model& model) const
     out << "\nContext budget: " << budget(window) << (window ? " tokens" : " tokens (local fallback)")
         << "; auto-compaction threshold: " << (budget(window) - budget(window) / 5)
         << "\nOutput cap (maxTokens): " << (model.max_tokens ? number(model.max_tokens) : "provider default");
+    if (!price(model).empty())
+        out << "\nEstimated cost: " << price(model) << " (base rates, excludes cache discounts)";
     return out.str();
 }
 

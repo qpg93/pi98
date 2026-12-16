@@ -333,7 +333,14 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 activity.summary = err.what();
                 result["content"] = value(std::string("Error: ") + err.what());
             }
-            activity.report(result["content"].get<std::string>().size());
+            const std::string& text = result["content"].get<std::string>();
+            activity.report(text.size());
+            if (stats) {
+                access->details.push_back("--- " + activity.label + " " + preview_line(activity.subject.substr(0, 128)) +
+                    " ---\n" + preview_text(text.substr(0, 2048)) + (text.size() > 2048 ? "\n[preview truncated]" : ""));
+                if (access->details.size() > 8)
+                    access->details.pop_front();
+            }
             added += estimate_tokens(value(result).serialize());
             history.push_back(value(result));
         }

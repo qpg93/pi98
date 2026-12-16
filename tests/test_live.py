@@ -14,7 +14,11 @@ from test_terminal import Chat, END
 
 class Gateway(Endpoint):
     def do_POST(self):
-        req = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        size = int(self.headers['Content-Length'])
+        data = self.rfile.read(size)
+        if len(data) != size:
+            return  # Intentional pause can close curl while it uploads.
+        req = json.loads(data)
         self.server.requests.append(req)
         messages = req['messages']
         prompt = messages[-1]['content']

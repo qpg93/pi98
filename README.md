@@ -117,6 +117,14 @@ Pasting in a terminal with bracketed paste support inserts text, including newli
 
 The editor uses POSIX terminal controls and the system UTF-8 locale for character widths. It needs no additional packages. `--plain` keeps the original line prompt. Pi98 also uses plain input for `TERM=dumb`, non-UTF-8 locales, redirected streams or unavailable terminal dimensions. Set `NO_COLOR=1` to disable colors without disabling editing. One-shot prompts do not start the editor.
 
+### Reply formatting and tool previews
+
+Color chat highlights Markdown headings, emphasis, table separators, inline code, diff lines and fenced code as it arrives. The lightweight lexer recognizes common C/C++, Verilog/SystemVerilog, Python and shell keywords. It keeps the original punctuation and indentation for copying. This is not a Markdown parser: split words, nested markup and complex syntax may not highlight fully. No external formatter is required.
+
+- `/render` checks highlighting. Use `/render off`, `/render on` or start with `--no-render`. `NO_COLOR=1` disables all color styling. Plain and one-shot replies are never highlighted.
+- Tool results stay collapsed to one status line by default. `/details` shows local, escaped previews of the last eight results, up to 2048 source bytes each. They may contain sensitive text. `/details clear` drops them without changing model history or terminal scrollback. Model selection, successful resume, `/new`, `/clear` and exit also drop previews. Previews are not saved to sessions.
+- The footer puts context first. For an optional USD estimate, set model `"cost": {"input": 2, "output": 4}` using your actual rates **per million tokens**. The footer and `/usage` show an estimate only with both prices and complete reported input/output counts. The estimate includes tool requests and summaries but ignores cache discounts, tiered pricing and other fees. It is not an invoice.
+
 ### Streaming replies
 
 Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
@@ -285,5 +293,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Tool loop continuation](docs/2026-12-16T165139Z-tool-budget-continuation-plan.md)
 - [Project awareness and file references](docs/2026-12-16T170518Z-project-awareness-plan.md)
 - [Live context and task control](docs/2026-12-16T171813Z-live-tasks-plan.md)
+- [Terminal rendering and task feedback](docs/2026-12-16T173726Z-terminal-rendering-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

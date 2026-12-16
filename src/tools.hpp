@@ -14,6 +14,7 @@ struct ToolAccess {
     bool color;
     unsigned int limit;
     Project project;
+    std::deque<std::string> details;
 };
 
 struct ToolActivity {

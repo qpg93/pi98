@@ -69,6 +69,7 @@ void print_help()
     h.section("Response display");
     h.item("--stream", "Print text as it arrives (default). Requires an SSE endpoint.");
     h.item("--no-stream", "Wait for a single JSON reply instead of streaming.");
+    h.item("--no-render", "Disable Markdown and code highlighting in color chat. NO_COLOR disables all styling.");
     h.item("--show-thinking", "Show provider-returned reasoning on stderr. Hidden by default.");
     h.item("--usage", "Print reported token counts and context usage on stderr.");
     h.section("Workspace tools");
@@ -101,6 +102,7 @@ void Terminal::help() const
     h.item("/new, /clear", "Start fresh. Saved sessions remain on disk.");
     h.item("/resume [id]", "List recent sessions or load one by ID without contacting the model.");
     h.item("/model [provider] [id]", "List models or select one. Changing the provider, endpoint or headers clears the conversation.");
+    h.item("/render [on|off]", "Check or change reply highlighting in a color terminal.");
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/usage", "Show last-request and cumulative token counts.");
     h.item("/compact", "Summarize older turns with the current model (one extra request).");
@@ -117,6 +119,7 @@ void Terminal::help() const
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
+    h.item("/details [clear]", "Show or forget local previews of the last eight tool results. They may contain sensitive text.");
     h.item("/tools", "Show available tools, read permissions and the optional call limit.");
     h.item("/skills", "List discovered skills locally.");
     h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");

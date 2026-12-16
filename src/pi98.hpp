@@ -18,6 +18,7 @@ struct Model {
     unsigned int request_timeout_seconds;
     unsigned int context_window, max_tokens;
     std::string max_tokens_field;
+    double input_price, output_price;
     bool stream_usage;
     picojson::object headers;
 };

@@ -4,6 +4,7 @@
 #include "tools.hpp"
 #include "terminal.hpp"
 #include "sessions.hpp"
+#include "render.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -12,15 +13,15 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.8.0"
+#define PI98_VERSION "0.9.0"
 #endif
 
 namespace {
 
 struct Options {
     Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true),
-                sessions(true), resume(false), window(0), max_tokens(0) {}
-    bool stream, plain, thinking, usage, auto_compact, sessions, resume;
+                sessions(true), resume(false), render(true), window(0), max_tokens(0) {}
+    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render;
     unsigned int window, max_tokens;
 };
 
@@ -35,30 +36,11 @@ std::string agent_dir()
     return std::string(home) + "/.pi/agent";
 }
 
-void print_fragment(const std::string& text, std::ostream& out = std::cout)
-{
-    std::string clean;
-    clean.reserve(text.size());
-    for (std::string::size_type i = 0; i < text.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(text[i]);
-        if (c == 0xc2 && i + 1 < text.size()) {
-            const unsigned char next = static_cast<unsigned char>(text[i + 1]);
-            if (next >= 0x80 && next <= 0x9f) {
-                ++i;
-                continue; // UTF-8 encoded terminal control characters.
-            }
-        }
-        if (c == '\n' || c == '\t' || (c >= 32 && c != 127))
-            clean += text[i];
-    }
-    out << clean;
-}
-
 class TerminalText : public pi98::TextSink {
 public:
-    TerminalText(const pi98::Terminal* ui, bool show, pi98::Task& task, unsigned int window) :
-        ui_(ui), show_(show), thinking_(false), started_(false), ticks_(0),
-        live_(ui && ui->enabled() ? &task : 0, window) {}
+    TerminalText(const pi98::Terminal* ui, const Options& options, pi98::Task& task, unsigned int window) :
+        ui_(ui), show_(options.thinking), thinking_(false), started_(false), ticks_(0),
+        live_(ui && ui->enabled() ? &task : 0, window), render_(options.render && ui && ui->color()) {}
     virtual void begin(double tokens) { live_.begin(tokens); }
     virtual void tick() { live_.tick(); }
     virtual void progress(double tokens) { live_.update(tokens); }
@@ -79,13 +61,14 @@ public:
         pi98::validate_text(text, 4UL * 1024UL * 1024UL);
         stop_waiting();
         if (!thinking_)
-            std::cerr << "Thinking:\n";
+            std::cerr << (ui_ && ui_->color() ? "\033[2;36mThinking:\033[0m\n" : "Thinking:\n");
         thinking_ = true;
-        print_fragment(text, std::cerr);
+        pi98::Renderer::plain(text, std::cerr);
     }
     virtual void end_message()
     {
         live_.finish();
+        render_.reset();
         stop_waiting();
         end_thinking();
         if (started_)
@@ -101,7 +84,7 @@ public:
         if (!started_ && ui_)
             ui_->assistant();
         started_ = true;
-        print_fragment(text);
+        render_.write(text);
         std::cout.flush();
     }
 private:
@@ -121,21 +104,20 @@ private:
     bool show_, thinking_, started_;
     unsigned int ticks_;
     pi98::Live live_;
+    pi98::Renderer render_;
 };
 
 void answer(const pi98::Model& model, pi98::Task& task, const Options& options,
             pi98::ToolAccess* access, const pi98::Skills* automatic, pi98::Skill& active, const pi98::Terminal* ui = 0)
 {
     pi98::Conversation& conversation = task.chat;
-    TerminalText output(ui, options.thinking, task, model.context_window);
+    TerminalText output(ui, options, task, model.context_window);
     pi98::UsageStats* stats = ui || options.usage ? &conversation.stats : 0;
     const std::string reply = pi98::run_turn(model, task, access, automatic, &active,
                                              options.stream, output, stats);
     if (!options.stream) {
-        if (ui)
-            ui->assistant();
-        print_fragment(reply);
-        std::cout << '\n';
+        output.delta(reply);
+        output.end_message();
     }
     if (options.usage)
         std::cerr << conversation.stats.report(model) << '\n';
@@ -187,6 +169,8 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
     current = next;
     conversation.stats = pi98::UsageStats();
     ui.clear_history();
+    if (access)
+        access->details.clear();
     if (access && access->allow_reads) {
         access->allow_reads = false;
         std::cerr << "pi98: workspace read permission reset\n";
@@ -230,6 +214,22 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             std::cout << "Queued: " << pi98::preview_line(line) << '\n';
         } else if (!ui.prompt(model, options.stream, access, conversation.stats, line)) {
             break;
+        }
+        if (line == "/details" || line == "/details clear") {
+            if (access && line == "/details clear")
+                access->details.clear();
+            if (!access || access->details.empty())
+                std::cout << "No recent tool previews.\n";
+            else
+                for (std::size_t i = 0; i < access->details.size(); ++i)
+                    std::cout << access->details[i] << '\n';
+            continue;
+        }
+        if (line == "/render" || line == "/render on" || line == "/render off") {
+            if (line != "/render")
+                options.render = line == "/render on";
+            std::cout << "Reply highlighting: " << (options.render && ui.color() ? "on" : "off") << '\n';
+            continue;
         }
         const bool continuing = line == "/continue";
         if (line == "/discard") {
@@ -302,6 +302,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 if (access) {
                     access->allow_reads = false;
                     access->project.reset();
+                    access->details.clear();
                 }
             } catch (const std::runtime_error& error) {
                 ui.error(error.what());
@@ -315,6 +316,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             if (access) {
                 access->allow_reads = false;
                 access->project.reset();
+                access->details.clear();
             }
             conversation = pi98::Conversation();
             active = pi98::Skill();
@@ -456,6 +458,8 @@ int main(int argc, char* argv[])
             options.resume = true;
         } else if (!positional && arg == "--no-session") {
             options.sessions = false;
+        } else if (!positional && arg == "--no-render") {
+            options.render = false;
         } else if (!positional && arg == "--plain") {
             options.plain = true;
         } else if (!positional && arg == "--show-thinking") {

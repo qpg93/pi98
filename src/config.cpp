@@ -51,6 +51,16 @@ unsigned int timeout_field(const object& obj, const char* key, unsigned int fall
     throw std::runtime_error(error.str());
 }
 
+double unit_price(const object& model, const char* name)
+{
+    const value* cost = member(model, "cost");
+    const value* rate = cost && cost->is<object>() ? member(cost->get<object>(), name) : 0;
+    if (!rate || !rate->is<double>())
+        return -1;
+    const double n = rate->get<double>();
+    return n >= 0 && n <= 1e9 ? n : -1;
+}
+
 unsigned int token_limit(const object& model, const char* name)
 {
     const value* entry = member(model, name);
@@ -313,6 +323,8 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const std::string model_url = text_field(*m, "baseUrl");
     result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url,
                           allow_insecure_http && allow_insecure_http->get<bool>(), result.remote_http);
+    result.input_price = unit_price(*m, "input");
+    result.output_price = unit_price(*m, "output");
     result.context_window = token_limit(*m, "contextWindow");
     result.max_tokens = token_limit(*m, "maxTokens");
     result.max_tokens_field = output_field(*m, output_field(p, "max_tokens"));

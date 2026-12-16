@@ -16,6 +16,7 @@ public:
     void add(const TokenUsage& usage, bool summary = false);
     std::string report(const Model& model) const;
     std::string status(unsigned int window) const;
+    std::string price(const Model& model) const;
     bool near_limit(unsigned int window) const;
     void estimate(double n) { estimate_ = n; }
     double current() const { return context_ >= 0 ? context_ : estimate_; }
