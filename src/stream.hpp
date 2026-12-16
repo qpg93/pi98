@@ -13,7 +13,7 @@ public:
     EventStream(TextSink& sink, bool tools);
     void waiting() { if (answer_.empty() && !done_) sink_.waiting(); }
     void feed(const char* data, std::size_t size);
-    picojson::object finish() const;
+    Reply finish() const;
 private:
     void finish_line();
     void dispatch();
@@ -25,6 +25,7 @@ private:
     bool tools_;
     std::vector<PendingCall> calls_;
     std::string reason_;
+    TokenUsage usage_;
     std::string line_;
     std::string event_;
     std::string data_;

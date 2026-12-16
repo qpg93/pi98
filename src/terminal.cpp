@@ -247,7 +247,8 @@ void Terminal::welcome(const std::string& version) const
 
 void Terminal::help() const
 {
-    std::cout << "/model [provider] [id]   /tools   /skills   /skill:<name> [request]   /clear   /quit\n";
+    std::cout << "/model [provider] [id]   /tools   /skills   /skill:<name> [request]   /clear   /quit\n"
+              << "/thinking [on|off]   /usage   /compact (extra request)   /compact on|off (automatic)\n";
     if (enabled_)
         std::cout << "Enter send | Ctrl-J newline | Tab complete | Up/Down history | Left/Right move\n"
                   << "Home/End jump | Ctrl-U/K erase before/after cursor | Ctrl-C clear | Ctrl-D exit if empty\n";
@@ -264,13 +265,15 @@ void Terminal::error(const std::string& message) const
     std::cerr << style(color_, "\033[1;31m", "pi98: ") << message << '\n';
 }
 
-bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access, std::string& line)
+bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
+                      const UsageStats& stats, std::string& line)
 {
     if (enabled_) {
         const std::string title = "-- " + preview_line(model.provider) + " / " + preview_line(model.id) + " ";
+        const std::string context = stats.status(model.context_window);
         const std::string status = std::string(stream ? "stream" : "buffered") +
             (access ? (access->allow_reads ? " | tools: on | reads: auto" : " | tools: on | reads: ask") : " | tools: off") +
-            " | " + workspace_;
+            (context.empty() ? "" : " | " + context) + " | " + workspace_;
         Editor editor(history_);
         while (enabled_) {
             Editor::Action result;

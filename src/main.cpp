@@ -11,10 +11,15 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.4.0"
+#define PI98_VERSION "0.5.0"
 #endif
 
 namespace {
+
+struct Options {
+    Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true) {}
+    bool stream, plain, thinking, usage, auto_compact;
+};
 
 void print_help()
 {
@@ -26,6 +31,8 @@ void print_help()
               << "In terminal chat, use /help for editor keys and commands.\n"
               << "Use --plain to disable the inline editor and terminal styling.\n"
               << "Text replies stream by default; use --no-stream for buffered replies.\n"
+              << "--show-thinking displays provider reasoning on stderr. --usage prints reported tokens.\n"
+              << "--no-auto-compact disables automatic summary requests in chat. See /compact and /usage.\n"
               << "Workspace tools default on in a terminal; --no-tools disables them.\n"
               << "--tools requires terminal input and stderr. --auto-skills offers skills in tool mode.\n"
               << "--max-tool-calls N sets the per-turn tool budget (1-64, default 8). See /tools in chat.\n"
@@ -51,8 +58,10 @@ picojson::value message(const std::string& role, const std::string& content)
     return picojson::value(item);
 }
 
-void print_fragment(const std::string& text)
+void print_fragment(const std::string& text, std::ostream& out = std::cout)
 {
+    std::string clean;
+    clean.reserve(text.size());
     for (std::string::size_type i = 0; i < text.size(); ++i) {
         const unsigned char c = static_cast<unsigned char>(text[i]);
         if (c == 0xc2 && i + 1 < text.size()) {
@@ -63,22 +72,36 @@ void print_fragment(const std::string& text)
             }
         }
         if (c == '\n' || c == '\t' || (c >= 32 && c != 127))
-            std::cout.put(text[i]);
+            clean += text[i];
     }
+    out << clean;
 }
 
 class TerminalText : public pi98::TextSink {
 public:
-    explicit TerminalText(const pi98::Terminal* ui) : ui_(ui), started_(false), ticks_(0) {}
+    TerminalText(const pi98::Terminal* ui, bool show) :
+        ui_(ui), show_(show), thinking_(false), started_(false), ticks_(0) {}
     ~TerminalText() { end_message(); }
     virtual void waiting()
     {
-        if (ui_ && ui_->enabled() && !started_)
+        if (ui_ && ui_->enabled() && !started_ && !thinking_)
             std::cout << '\r' << "|/-\\"[ticks_++ % 4] << " Waiting" << std::flush;
+    }
+    virtual void thinking(const std::string& text)
+    {
+        if (!show_ || started_)
+            return;
+        pi98::validate_text(text, 4UL * 1024UL * 1024UL);
+        stop_waiting();
+        if (!thinking_)
+            std::cerr << "Thinking:\n";
+        thinking_ = true;
+        print_fragment(text, std::cerr);
     }
     virtual void end_message()
     {
         stop_waiting();
+        end_thinking();
         if (started_)
             std::cout << '\n' << std::flush;
         started_ = false;
@@ -86,6 +109,7 @@ public:
     virtual void delta(const std::string& text)
     {
         stop_waiting();
+        end_thinking();
         if (!started_ && ui_)
             ui_->assistant();
         started_ = true;
@@ -93,6 +117,12 @@ public:
         std::cout.flush();
     }
 private:
+    void end_thinking()
+    {
+        if (thinking_)
+            std::cerr << '\n';
+        thinking_ = false;
+    }
     void stop_waiting()
     {
         if (ticks_)
@@ -100,21 +130,25 @@ private:
         ticks_ = 0;
     }
     const pi98::Terminal* ui_;
-    bool started_;
+    bool show_, thinking_, started_;
     unsigned int ticks_;
 };
 
-void answer(const pi98::Model& model, picojson::array& history, bool stream, pi98::ToolAccess* access,
-            const pi98::Skills* automatic, pi98::Skill& active, const pi98::Terminal* ui = 0)
+void answer(const pi98::Model& model, pi98::Conversation& conversation, const Options& options,
+            pi98::ToolAccess* access, const pi98::Skills* automatic, pi98::Skill& active, const pi98::Terminal* ui = 0)
 {
-    TerminalText output(ui);
-    const std::string reply = pi98::run_turn(model, history, access, automatic, &active, stream ? &output : 0);
-    if (!stream) {
+    TerminalText output(ui, options.thinking);
+    pi98::UsageStats* stats = ui || options.usage ? &conversation.stats : 0;
+    const std::string reply = pi98::run_turn(model, conversation.history, access, automatic, &active,
+                                             options.stream, output, stats);
+    if (!options.stream) {
         if (ui)
             ui->assistant();
         print_fragment(reply);
         std::cout << '\n';
     }
+    if (options.usage)
+        std::cerr << conversation.stats.report(model.context_window) << '\n';
 }
 
 std::string use_skill(const pi98::Skill& skill, const std::string& request)
@@ -135,7 +169,7 @@ std::string model_label(const std::string& provider, const std::string& id)
 }
 
 void model_command(const std::string& args, const std::string& dir, pi98::Model& current,
-                   picojson::array& history, pi98::Skill& active, pi98::ToolAccess* access, pi98::Terminal& ui)
+                   pi98::Conversation& conversation, pi98::Skill& active, pi98::ToolAccess* access, pi98::Terminal& ui)
 {
     std::istringstream tokens(args);
     std::string first, second, extra;
@@ -160,13 +194,14 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
                                               pi98::load_model(dir, current.provider, first);
     const bool same_route = next.provider == current.provider && next.url == current.url && next.headers == current.headers;
     current = next;
+    conversation.stats = pi98::UsageStats();
     ui.clear_history();
     if (access && access->allow_reads) {
         access->allow_reads = false;
         std::cerr << "pi98: workspace read permission reset\n";
     }
     if (!same_route) {
-        history.clear();
+        conversation = pi98::Conversation();
         active = pi98::Skill();
     }
     std::cout << "Selected model: " << model_label(current.provider, current.id) << '\n';
@@ -176,14 +211,34 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
 }
 
 void chat(pi98::Model model, const std::string& dir, bool project_skills,
-          bool stream, pi98::ToolAccess* access, const pi98::Skills* automatic, bool plain)
+          Options options, pi98::ToolAccess* access, const pi98::Skills* automatic)
 {
-    picojson::array history;
+    pi98::Conversation conversation;
+    picojson::array& history = conversation.history;
     pi98::Skill active;
-    pi98::Terminal ui(plain);
+    pi98::Terminal ui(options.plain);
     ui.welcome(PI98_VERSION);
     std::string line;
-    while (ui.prompt(model, stream, access, line)) {
+    while (ui.prompt(model, options.stream, access, conversation.stats, line)) {
+        if (line == "/compact on" || line == "/compact off") {
+            options.auto_compact = line == "/compact on";
+            std::cout << "Automatic compaction: " << (options.auto_compact ? "on" : "off") << '\n';
+            continue;
+        }
+        if (line == "/usage") {
+            std::cout << conversation.stats.report(model.context_window) << '\n';
+            continue;
+        }
+        if (line == "/thinking" || line.compare(0, 10, "/thinking ") == 0) {
+            if (line == "/thinking on" || line == "/thinking off")
+                options.thinking = line == "/thinking on";
+            else if (line != "/thinking") {
+                ui.error("Usage: /thinking [on|off]");
+                continue;
+            }
+            std::cout << "Thinking display: " << (options.thinking ? "on" : "off") << " (provider output only)\n";
+            continue;
+        }
         if (line == "/help") {
             ui.help();
             continue;
@@ -198,7 +253,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             ui.clear_history();
             if (access)
                 access->allow_reads = false;
-            history.clear();
+            conversation = pi98::Conversation();
             active = pi98::Skill();
             continue;
         }
@@ -206,9 +261,24 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             continue;
         if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
             try {
-                model_command(line.substr(6), dir, model, history, active, access, ui);
+                model_command(line.substr(6), dir, model, conversation, active, access, ui);
             } catch (const std::runtime_error& error) {
                 ui.error(std::string(error.what()) + " (model unchanged)");
+            }
+            continue;
+        }
+        try {
+            if (line == "/compact") {
+                conversation.compact(model, options.stream, false);
+                continue;
+            }
+            if (options.auto_compact && line != "/skills" && conversation.needs_compaction(model.context_window))
+                conversation.compact(model, options.stream, true);
+        } catch (const std::runtime_error& error) {
+            ui.error(std::string(error.what()) + " (compaction failed; history unchanged, prompt not sent)");
+            if (line != "/compact") {
+                options.auto_compact = false;
+                std::cerr << "Automatic compaction paused. Use /compact on to enable it again.\n";
             }
             continue;
         }
@@ -219,13 +289,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 pi98::list_skills(pi98::discover_skills(dir, project_skills));
                 continue;
             }
-            std::size_t turns = 0;
-            for (picojson::array::const_iterator it = history.begin(); it != history.end(); ++it) {
-                if (it->get("role").get<std::string>() == "user")
-                    ++turns;
-            }
-            if (turns >= 32)
-                throw std::runtime_error("Conversation limit reached; use /clear");
+            if (conversation.turns() >= 32)
+                throw std::runtime_error("Conversation limit reached; use /compact or /clear");
             if (line.compare(0, 7, "/skill:") == 0) {
                 const std::size_t space = line.find_first_of(" \t", 7);
                 const std::string name = line.substr(7, space - 7);
@@ -236,7 +301,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             history.push_back(message("user", line));
             if (access)
                 access->color = ui.color();
-            answer(model, history, stream, access, automatic, active, &ui);
+            answer(model, conversation, options, access, automatic, active, &ui);
         } catch (const std::runtime_error& error) {
             if (access && history.size() > before + 1)
                 std::cerr << "pi98: earlier approved actions were not rolled back\n";
@@ -262,7 +327,7 @@ int main(int argc, char* argv[])
     std::string dir, provider, model, prompt, skill_path;
     pi98::ToolAccess permissions;
     bool check = false;
-    bool plain = false;
+    Options options;
     bool show_skills = false;
     bool project_skills = false;
     bool force_tools = false;
@@ -277,7 +342,13 @@ int main(int argc, char* argv[])
         if (!positional && arg == "--") {
             positional = true;
         } else if (!positional && arg == "--plain") {
-            plain = true;
+            options.plain = true;
+        } else if (!positional && arg == "--show-thinking") {
+            options.thinking = true;
+        } else if (!positional && arg == "--usage") {
+            options.usage = true;
+        } else if (!positional && arg == "--no-auto-compact") {
+            options.auto_compact = false;
         } else if (!positional && arg == "--check-config") {
             check = true;
         } else if (!positional && arg == "--list-skills") {
@@ -340,7 +411,7 @@ int main(int argc, char* argv[])
         std::cerr << "pi98: --auto-skills requires tools; see --help\n";
         return 2;
     }
-    const bool stream = !no_stream;
+    options.stream = !no_stream;
     try {
         if (dir.empty())
             dir = agent_dir();
@@ -363,7 +434,7 @@ int main(int argc, char* argv[])
         const pi98::Skills skills = auto_skills ? pi98::discover_skills(dir, project_skills) : pi98::Skills();
         const pi98::Skills* automatic = auto_skills ? &skills : 0;
         if (!has_prompt && terminal && skill_path.empty()) {
-            chat(selected, dir, project_skills, stream, access, automatic, plain);
+            chat(selected, dir, project_skills, options, access, automatic);
             return 0;
         }
         if (!has_prompt && !terminal) {
@@ -383,9 +454,9 @@ int main(int argc, char* argv[])
         }
         if (prompt.empty())
             throw std::runtime_error("Provide a nonempty prompt");
-        picojson::array messages;
-        messages.push_back(message("user", prompt));
-        answer(selected, messages, stream, access, automatic, active);
+        pi98::Conversation conversation;
+        conversation.history.push_back(message("user", prompt));
+        answer(selected, conversation, options, access, automatic, active);
     } catch (const pi98::RequestCancelled& error) {
         std::cerr << "pi98: " << error.what() << '\n';
         return 130;

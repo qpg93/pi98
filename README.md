@@ -88,7 +88,15 @@ The editor uses POSIX terminal controls and the system UTF-8 locale for characte
 
 Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
 
-Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Reasoning deltas are not displayed. Tool arguments can arrive in fragments. Pi98 waits for a complete tool batch, `finish_reason: "tool_calls"`, `[DONE]` and a successful transfer before processing the calls. Cancelling a later request does not undo earlier actions.
+Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Provider reasoning is hidden unless explicitly enabled. Tool arguments can arrive in fragments. Pi98 waits for a complete tool batch, `finish_reason: "tool_calls"`, `[DONE]` and a successful transfer before processing the calls. Cancelling a later request does not undo earlier actions.
+
+### Thinking, usage and context
+
+- `/thinking on` or `--show-thinking` displays provider-returned `reasoning_content` or `reasoning` text on stderr before the answer. `/thinking off` hides it. This is a display setting, not a request for extra reasoning. Pi98 does not add this field to conversation history.
+- `/usage` reports last-request and cumulative token counts since startup, `/clear` or model selection. This includes intermediate tool requests and summaries. `--usage` also prints counters on stderr. `?` means unknown; totals can be partial. Reported reasoning tokens are part of output, not added again.
+- Interactive streams and `--usage` request `stream_options.include_usage`. If a gateway rejects this field, set `"compat": {"supportsUsageInStreaming": false}` on its provider or model in `models.json`. Model settings take precedence. Set the optional model `contextWindow` in tokens to show a percentage. The editor shows the latest normal response's total, not a measurement of the next prompt.
+- `/compact` makes an extra, potentially billable request to the current model without tools, replacing older complete turns with a summary. Up to two recent turns are kept intact when space permits. Summaries can lose details. No reasoning display or tool execution occurs in that request. A failed or cancelled summary leaves history intact and does not send a pending prompt.
+- Automatic compaction runs before a new chat prompt at 32 turns, 768 KiB of serialized history or 80% of a configured context window with reported usage. It pauses after failure. Use `--no-auto-compact`, `/compact off` or `/compact on` to control it. The 1 MiB request limit also applies to summaries. There is no automatic retry on a provider error.
 
 ### Switch models during chat
 
@@ -154,7 +162,7 @@ Start Pi98 in the workspace directory. Terminal chat and terminal one-shot promp
 ./build/pi98 --no-tools
 ```
 
-Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. Set `--max-tool-calls N` to allow 1–64 calls per user turn (default 8). The limit covers all batches, including denied or unsuccessful calls. A batch that would exceed the remaining budget is rejected before it starts. The conversation is limited to 32 user turns and a 1 MiB request; tool messages count toward the size but not the turn count.
+Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. Set `--max-tool-calls N` to allow 1–64 calls per user turn (default 8). The limit covers all batches, including denied or unsuccessful calls. A batch that would exceed the remaining budget is rejected before it starts. The active history is limited to 32 user turns between compactions and a 1 MiB request; tool messages count toward the size but not the turn count.
 
 At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
 

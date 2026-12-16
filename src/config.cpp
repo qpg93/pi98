@@ -51,6 +51,19 @@ unsigned int timeout_field(const object& obj, const char* key, unsigned int fall
     throw std::runtime_error(error.str());
 }
 
+bool stream_usage(const object& config, bool fallback)
+{
+    const value* compat = member(config, "compat");
+    if (!compat || !compat->is<object>())
+        return fallback;
+    const value* field = member(compat->get<object>(), "supportsUsageInStreaming");
+    if (!field)
+        return fallback;
+    if (!field->is<bool>())
+        throw std::runtime_error("compat.supportsUsageInStreaming must be a boolean");
+    return field->get<bool>();
+}
+
 object read_config(const std::string& dir, const char* name, bool optional)
 {
     errno = 0;
@@ -277,6 +290,15 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const std::string model_url = text_field(*m, "baseUrl");
     result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url,
                           allow_insecure_http && allow_insecure_http->get<bool>(), result.remote_http);
+    result.context_window = 0;
+    const value* window = member(*m, "contextWindow");
+    if (window) {
+        const double n = window->is<double>() ? window->get<double>() : 0;
+        if (!(n >= 1 && n <= 2147483647.0 && n == static_cast<unsigned int>(n)))
+            throw std::runtime_error("Model contextWindow must be a positive integer up to 2147483647");
+        result.context_window = static_cast<unsigned int>(n);
+    }
+    result.stream_usage = stream_usage(*m, stream_usage(p, true));
     result.connect_timeout_seconds = timeout_field(p, "connectTimeoutSeconds", 30, 120);
     result.request_timeout_seconds = timeout_field(p, "requestTimeoutSeconds", 120, 600);
     if (result.request_timeout_seconds < result.connect_timeout_seconds)

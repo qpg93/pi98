@@ -49,10 +49,8 @@ void interrupt_request(int)
 
 class Interrupt {
 public:
-    explicit Interrupt(bool enabled) : enabled_(enabled)
+    Interrupt()
     {
-        if (!enabled_)
-            return;
         interrupted = 0;
         struct sigaction action;
         action.sa_handler = interrupt_request;
@@ -62,12 +60,11 @@ public:
             throw std::runtime_error("Could not enable request cancellation");
     }
 
-    ~Interrupt() { if (enabled_) sigaction(SIGINT, &previous_, 0); }
-    void check() const { if (enabled_ && interrupted) throw RequestCancelled(); }
+    ~Interrupt() { sigaction(SIGINT, &previous_, 0); }
+    void check() const { if (interrupted) throw RequestCancelled(); }
 private:
     Interrupt(const Interrupt&);
     Interrupt& operator=(const Interrupt&);
-    bool enabled_;
     struct sigaction previous_;
 };
 
@@ -184,7 +181,7 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 {
     if (json.size() > 1024UL * 1024UL)
         throw std::runtime_error("The conversation exceeds the 1 MiB request limit; start a new chat");
-    const Interrupt interrupt(stream != 0);
+    const Interrupt interrupt;
     std::string config = header_option("Content-Type: application/json");
     if (stream && !model.headers.count("accept"))
         config += header_option("Accept: text/event-stream");
@@ -255,21 +252,17 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     char buffer[8192];
     for (;;) {
         interrupt.check();
-        if (stream) {
-            struct pollfd channel;
-            channel.fd = source.get();
-            channel.events = POLLIN;
-            channel.revents = 0;
-            const int ready = poll(&channel, 1, 100);
-            if (!ready) {
+        struct pollfd channel = { source.get(), POLLIN, 0 };
+        const int ready = poll(&channel, 1, 100);
+        if (!ready) {
+            if (stream)
                 stream->waiting();
-                continue;
-            }
-            if (ready < 0 && errno == EINTR)
-                continue;
-            if (ready < 0)
-                throw std::runtime_error("Could not poll the model stream");
+            continue;
         }
+        if (ready < 0 && errno == EINTR)
+            continue;
+        if (ready < 0)
+            throw std::runtime_error("Could not poll the model response");
         const ssize_t count = read(source.get(), buffer, sizeof(buffer));
         if (count < 0 && errno == EINTR)
             continue;
@@ -315,13 +308,18 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 
 } // namespace
 
-picojson::object complete(const Model& model, const picojson::array& messages,
-                          const picojson::array& tools, TextSink* stream)
+Reply complete(const Model& model, const picojson::array& messages,
+               const picojson::array& tools, TextSink* stream, bool request_usage)
 {
     picojson::object payload;
     payload["model"] = picojson::value(model.id);
     payload["messages"] = picojson::value(messages);
     payload["stream"] = picojson::value(stream != 0);
+    if (stream && request_usage && model.stream_usage) {
+        picojson::object options;
+        options["include_usage"] = picojson::value(true);
+        payload["stream_options"] = picojson::value(options);
+    }
     if (!tools.empty())
         payload["tools"] = picojson::value(tools);
     const std::string body = picojson::value(payload).serialize();
@@ -338,8 +336,14 @@ picojson::object complete(const Model& model, const picojson::array& messages,
             if (!first.is<picojson::object>())
                 throw std::runtime_error("Invalid choice in the model response");
             const picojson::value& message = first.get("message");
-            if (message.is<picojson::object>())
-                return message.get<picojson::object>();
+            if (message.is<picojson::object>()) {
+                Reply reply;
+                reply.message = message.get<picojson::object>();
+                reply.usage.read(response.get("usage"));
+                if (first.get("finish_reason").is<std::string>())
+                    reply.finish_reason = first.get("finish_reason").get<std::string>();
+                return reply;
+            }
         }
     }
     throw std::runtime_error("Expected text at choices[0].message.content in the model response");

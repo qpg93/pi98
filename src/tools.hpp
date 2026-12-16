@@ -1,7 +1,7 @@
 #ifndef PI98_TOOLS_HPP
 #define PI98_TOOLS_HPP
 
-#include "pi98.hpp"
+#include "context.hpp"
 #include "skills.hpp"
 
 namespace pi98 {
@@ -25,7 +25,7 @@ struct ToolActivity {
 };
 
 std::string run_turn(const Model& model, picojson::array& history, ToolAccess* access,
-                     const Skills* automatic, Skill* active, TextSink* stream);
+                     const Skills* automatic, Skill* active, bool stream, TextSink& output, UsageStats* stats);
 void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& active);
 std::string relative_path(std::string path);
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);

@@ -186,6 +186,7 @@ void EventStream::dispatch()
         throw std::runtime_error("Expected a JSON object in the model stream");
     if (!frame.get("error").is<picojson::null>())
         throw std::runtime_error("The model endpoint returned a streaming error event");
+    usage_.read(frame.get("usage"));
     const picojson::value& choices = frame.get("choices");
     if (!choices.is<picojson::array>())
         throw std::runtime_error("Expected choices in the model stream");
@@ -217,6 +218,7 @@ void EventStream::dispatch()
         throw std::runtime_error("Invalid or unsupported streamed function call");
     if (calls.is<picojson::array>())
         append_calls(calls.get<picojson::array>());
+    display_thinking(delta, sink_);
     const picojson::value& content = delta.get("content");
     if (content.is<picojson::null>())
         return; // Role or reasoning-only frame.
@@ -232,7 +234,7 @@ void EventStream::dispatch()
     sink_.delta(text);
 }
 
-picojson::object EventStream::finish() const
+Reply EventStream::finish() const
 {
     if (!done_)
         throw std::runtime_error("Model stream ended before [DONE]; the partial reply was not saved");
@@ -252,14 +254,16 @@ picojson::object EventStream::finish() const
         entry["function"] = picojson::value(function);
         batch.push_back(picojson::value(entry));
     }
-    picojson::object message;
+    Reply reply;
+    reply.usage = usage_;
+    reply.finish_reason = reason_;
     if (!answer_.empty())
-        message["content"] = picojson::value(answer_);
+        reply.message["content"] = picojson::value(answer_);
     if (!batch.empty())
-        message["tool_calls"] = picojson::value(batch);
-    if (message.empty())
+        reply.message["tool_calls"] = picojson::value(batch);
+    if (reply.message.empty())
         throw std::runtime_error("The completed model stream contained no text");
-    return message;
+    return reply;
 }
 
 } // namespace pi98

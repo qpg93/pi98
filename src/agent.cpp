@@ -219,16 +219,20 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
 }
 
 std::string run_turn(const Model& model, array& history, ToolAccess* access,
-                     const Skills* automatic, Skill* active, TextSink* stream)
+                     const Skills* automatic, Skill* active, bool stream, TextSink& output, UsageStats* stats)
 {
     std::set<std::string> used;
     std::size_t count = 0;
     for (;;) {
         std::set<std::string> offered;
         const array tools = access ? advertise(automatic, offered, active && !active->name.empty()) : array();
-        const object response = complete(model, history, tools, stream);
-        if (stream)
-            stream->end_message();
+        const Reply reply = complete(model, history, tools, stream ? &output : 0, stats != 0);
+        if (stats)
+            stats->add(reply.usage);
+        const object& response = reply.message;
+        if (!stream)
+            display_thinking(value(response), output);
+        output.end_message();
         const value& content = get(response, "content");
         const value& proposed = get(response, "tool_calls");
         const bool calls = proposed.is<array>() && !proposed.get<array>().empty();

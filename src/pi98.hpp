@@ -16,6 +16,8 @@ struct Model {
     bool remote_http;
     unsigned int connect_timeout_seconds;
     unsigned int request_timeout_seconds;
+    unsigned int context_window;
+    bool stream_usage;
     picojson::object headers;
 };
 
@@ -29,9 +31,10 @@ const unsigned int max_tool_calls = 64;
 class TextSink {
 public:
     virtual ~TextSink() {}
-    virtual void waiting() = 0;
-    virtual void delta(const std::string& text) = 0;
-    virtual void end_message() = 0;
+    virtual void waiting() {}
+    virtual void delta(const std::string&) {}
+    virtual void thinking(const std::string&) {}
+    virtual void end_message() {}
 };
 
 class RequestCancelled : public std::runtime_error {
@@ -44,8 +47,21 @@ picojson::object read_settings(const std::string& dir);
 std::vector<ModelChoice> configured_models(const std::string& dir);
 Model load_model(const std::string& dir, const std::string& provider,
                  const std::string& id);
-picojson::object complete(const Model& model, const picojson::array& messages,
-                          const picojson::array& tools, TextSink* stream);
+struct TokenUsage {
+    TokenUsage() : input(-1), output(-1), total(-1), reasoning(-1) {}
+    void read(const picojson::value& usage);
+    double input, output, total, reasoning;
+};
+
+struct Reply {
+    picojson::object message;
+    TokenUsage usage;
+    std::string finish_reason;
+};
+
+void display_thinking(const picojson::value& message, TextSink& sink);
+Reply complete(const Model& model, const picojson::array& messages,
+               const picojson::array& tools, TextSink* stream, bool request_usage);
 
 }
 

@@ -1,6 +1,6 @@
 # Thinking display, usage and conversation compaction (v0.5.0)
 
-**Status:** Planned for implementation.
+**Status:** Implemented for v0.5.0. The source bundle passed loopback tests on CentOS 7.7 with GCC 4.8.5 and curl 7.29.0, including usage, thinking, compaction, cancellation, rollback and terminal integration. CentOS 6 remains unverified.
 
 ## Display and counters
 
