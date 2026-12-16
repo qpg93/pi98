@@ -6,7 +6,7 @@ Pi98 is an independent, Pi-inspired coding CLI for machines where users cannot i
 
 - Write ISO C++98 with `-std=c++98 -pedantic-errors -Wall -Wextra`. Use POSIX interfaces available on CentOS 6. Do not depend on GNU C++ extensions, newer compilers, package managers, or build-time downloads.
 - Keep deployment scripts portable to POSIX `sh`. The source bundle must build without Make, Python, root, or network access. Development and CI may use Python 3.
-- Add new source files and headers to `Makefile` so the checkout and the standalone bundle build the same code.
+- Add new source files and headers to `Makefile` so the checkout and the standalone bundle build the same code. Preserve the Pi98 MIT license and the separate picojson BSD-2-Clause notice in both source and binary releases.
 
 ## Making a change
 

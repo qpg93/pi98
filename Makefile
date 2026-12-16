@@ -5,7 +5,7 @@ PLATFORM_CPPFLAGS := -D_FILE_OFFSET_BITS=64
 SOURCES := src/main.cpp src/startup.cpp src/encoding.cpp src/permissions.cpp src/render.cpp src/help.cpp src/project.cpp src/context.cpp src/sessions.cpp src/scope.cpp src/terminal.cpp src/editor.cpp src/config.cpp src/transport.cpp src/stream.cpp src/local.cpp src/read_page.cpp src/skills.cpp src/agent.cpp src/files.cpp src/search.cpp src/shell.cpp
 HEADERS := src/pi98.hpp src/startup.hpp src/encoding.hpp src/render.hpp src/live.hpp src/project.hpp src/context.hpp src/sessions.hpp src/terminal.hpp src/editor.hpp src/stream.hpp src/local.hpp src/skills.hpp src/tools.hpp third_party/picojson/picojson.h
 PLATFORM_LIBS := -lrt
-BUNDLE_INPUTS := $(SOURCES) $(HEADERS) third_party/picojson/LICENSE
+BUNDLE_INPUTS := LICENSE third_party/picojson/LICENSE $(SOURCES) $(HEADERS)
 
 .PHONY: all test test-integration bundle test-bundle clean
 

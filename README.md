@@ -1,6 +1,6 @@
 # Pi98
 
-A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines where you must compile locally with GCC 4.4.7 and cannot install new tools.
+An independent, [Pi](https://github.com/earendil-works/pi)-inspired coding CLI for legacy Linux, written in C++98 and distributed under the [MIT License](LICENSE). It targets machines where you must compile locally with GCC 4.4.7 and cannot install new tools.
 
 Pi98 supports streaming chat, local Agent Skills, workspace tools and private local sessions with OpenAI-compatible chat endpoints. It reads Pi's model configuration but does not share Pi's session format or extension runtime.
 
@@ -330,6 +330,12 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both show the affected lines before writing, with red deletions and green additions in the color editor. Small changes on very long lines fall back to an exact byte preview. Changes that cannot be shown in a 16 KiB preview are refused. Both keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.
 - `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
 
+## License
+
+Pi98's original code and documentation are licensed under the [MIT License](LICENSE). Copyright (c) 2026 Qing Peng. Keep the copyright and permission notice when redistributing copies or substantial portions.
+
+The bundled [picojson](third_party/picojson/README.md) retains its own [BSD-2-Clause license](third_party/picojson/LICENSE). The standalone source script includes both full notices. The Linux archive includes `LICENSE` and `picojson-LICENSE.txt`. If you redistribute a locally built executable, include both notices with it.
+
 ## Development plans
 
 - [Release packaging](docs/2026-12-14T151035Z-release-plan.md)
@@ -352,5 +358,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [EL6 terminal compatibility](docs/2026-12-16T174435Z-el6-terminal-plan.md)
 - [Source review and offline performance comparison](docs/2026-12-16T175112Z-source-review-plan.md)
 - [Interactive startup guide](docs/2026-12-16T180200Z-startup-plan.md)
+- [MIT licensing and distribution](docs/2026-12-16T180717Z-mit-license-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

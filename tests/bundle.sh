@@ -3,7 +3,8 @@ set -eu
 
 bundle=${1:?usage: bundle.sh /path/to/pi98-source.sh}
 source_dir=$(cd "$(dirname "$bundle")" && pwd -P)
-smoke=$(cd "$(dirname "$0")" && pwd -P)/smoke.sh
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+smoke=$root/tests/smoke.sh
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' 0
 trap 'exit 1' HUP INT TERM
@@ -17,6 +18,14 @@ mkdir "$sandbox/copy with spaces"
 cd "$sandbox/copy with spaces"
 cp "$source_dir/$(basename "$bundle")" pi98-source.sh
 sh -n pi98-source.sh
+for notice in LICENSE third_party/picojson/LICENSE; do
+    awk -v path="$notice" '
+        /^    cat > / && index($0, "\"$work/" path "\"") { copying = 1; next }
+        copying && /^PI98_SOURCE_[0-9]+_*$/ { exit }
+        copying { print }
+    ' pi98-source.sh > notice.txt
+    cmp "$root/$notice" notice.txt || fail "missing or modified $notice in bundle"
+done
 sh pi98-source.sh
 sh "$smoke" ./pi98
 cp pi98 expected
