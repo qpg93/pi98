@@ -170,5 +170,6 @@ At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a n
 - [In-session model switching](docs/2026-12-15T153023Z-model-switch-plan.md)
 - [Default text streaming](docs/2026-12-15T160006Z-streaming-plan.md)
 - [Interactive agent and inline terminal](docs/2026-12-16T154811Z-interactive-agent-plan.md)
+- [Workspace exploration and tool feedback](docs/2026-12-16T161540Z-workspace-exploration-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
