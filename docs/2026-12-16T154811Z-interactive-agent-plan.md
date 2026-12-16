@@ -1,6 +1,6 @@
 # Interactive agent and inline terminal plan
 
-**Status:** First milestone implemented for v0.2.1. Verified with the source bundle on CentOS 7.7 (GCC 4.8.5, curl 7.29.0) using loopback fixtures and a live DeepSeek read of a synthetic file through a temporary SOCKS tunnel. The inline editor remains planned.
+**Status:** First milestone implemented for v0.2.1. Verified with the source bundle on CentOS 7.7 (GCC 4.8.5, curl 7.29.0) using loopback fixtures and a live DeepSeek read of a synthetic file through a temporary SOCKS tunnel. The v0.3.0 inline editor is next.
 
 ## Reference and constraints
 
@@ -20,3 +20,10 @@ Pi's regular terminal mode leaves scrollback to the terminal, coalesces redraws 
 1. Separate input, rendering and approvals from the chat loop. Show the current model, workspace, stream mode and read grant. Keep plain output for pipes, `TERM=dumb` and an explicit fallback. Restore terminal state before approvals and on exit, suspension and errors.
 2. Implement bounded in-memory history, cursor editing, UTF-8 character boundaries, locale-aware column widths, multiline input, bracketed paste and slash-command completion. Keep pasted data separate from approvals. Handle narrow windows and resize without clearing scrollback.
 3. Exercise editing, paste, cancellation and terminal restoration with a pseudo-terminal. Check CJK input and scrollback manually in GNOME Terminal. Do not infer CentOS 6 compatibility from a CentOS 7 run.
+
+### v0.3.0 interaction contract
+
+- Enable the inline editor for interactive UTF-8 terminals with a usable window size. Keep `--plain`, dumb terminals, redirected streams and one-shot prompts free of UI controls. Respect `NO_COLOR`.
+- Use Enter to submit, Ctrl-J to insert a newline, Tab to complete slash commands, Up/Down for history, Ctrl-C to clear the draft and Ctrl-D on an empty draft to exit. Bound drafts and keep history in memory only. Reset recall on `/clear` and model selection so recalled prompts do not cross destinations.
+- Keep terminal echo and canonical input restored outside editing. Treat bracketed paste as text, never as a sequence of commands or approval answers. Preserve the real cursor for IMEs, avoid the alternate screen, and show the stream wait state only until text or a tool arrives.
+- Run offline PTY tests in both modes, including a resize, a split UTF-8 character, paste, grant prompts, interruption and exit. Verify the source bundle on CentOS 7, run CI, and verify published checksums.
