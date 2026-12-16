@@ -1,0 +1,34 @@
+#ifndef PI98_EDITOR_HPP
+#define PI98_EDITOR_HPP
+
+#include <string>
+#include <vector>
+
+namespace pi98 {
+
+// The draft and cursor are byte-based. Only complete UTF-8 characters enter the draft.
+class Editor {
+public:
+    enum Action { editing, submit, quit, suspend };
+    explicit Editor(const std::vector<std::string>& history);
+    Action input(unsigned char byte);
+    void clear();
+    const std::string& text() const { return text_; }
+    std::size_t cursor() const { return cursor_; }
+    const std::string& hint() const { return hint_; }
+private:
+    void insert(const std::string& text);
+    void move(int direction, bool erase);
+    void recall(int direction);
+    void complete();
+    void escape_key();
+    void paste(unsigned char byte);
+    const std::vector<std::string>& history_;
+    std::size_t position_, cursor_;
+    std::string text_, draft_, pending_, hint_, pasted_;
+    bool pasting_, overflow_;
+};
+
+} // namespace pi98
+
+#endif

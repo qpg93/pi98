@@ -29,6 +29,7 @@ const unsigned int tool_call_limit = 8;
 class TextSink {
 public:
     virtual ~TextSink() {}
+    virtual void waiting() = 0;
     virtual void delta(const std::string& text) = 0;
     virtual void end_message() = 0;
 };

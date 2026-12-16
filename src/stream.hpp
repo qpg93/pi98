@@ -11,6 +11,7 @@ StreamHeader stream_response_header(const std::string& wire, bool allow_tunnel, 
 class EventStream {
 public:
     EventStream(TextSink& sink, bool tools);
+    void waiting() { if (answer_.empty() && !done_) sink_.waiting(); }
     void feed(const char* data, std::size_t size);
     picojson::object finish() const;
 private:

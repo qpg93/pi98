@@ -40,6 +40,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_read.py "$sandbox/pi98"
           python3 tests/test_model.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_stream.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_terminal.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -74,7 +75,9 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          Terminal chat and terminal one-shot prompts now enable workspace tools and streaming together by default. Use `--no-tools` for text-only endpoints and `--no-stream` for buffered JSON. Pipes and redirects default to text only. Ctrl-C cancels an active stream but does not undo completed actions.
+          Interactive chat now has a UTF-8 inline editor with a model and workspace status display, prompt history, arrow-key editing, multiline input and bracketed paste. Enter sends, Ctrl-J inserts a newline, Tab completes commands, and `/help` lists keys. Use `--plain` for the original line prompt. No new dependencies are required.
+
+          Terminal chat and terminal one-shot prompts enable workspace tools and streaming together by default. Use `--no-tools` for text-only endpoints and `--no-stream` for buffered JSON. Pipes and redirects default to text only. Ctrl-C cancels an active stream but does not undo completed actions.
 
           Interactive chat supports `/model` to list local models, `/model <id>` to switch within the current provider, and `/model <provider> <id>` to select a different provider. Failed selections leave the current model unchanged. A change in provider, endpoint, or request headers clears prior conversation and active skill context without changing the shared settings.
 
@@ -92,7 +95,7 @@ jobs:
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Stock curl 7.29.0 passed loopback tests for streamed tool batches, read grants, cancellation and model switching. A live DeepSeek test through a temporary SOCKS tunnel read a synthetic file and returned its contents. These changes have not been tested on CentOS 6. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
+          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Pseudo-terminal and loopback tests with stock curl 7.29.0 covered UTF-8 editing, multiline paste, resize, tool approval, cancellation, terminal restoration and model switching. The graphical GNOME Terminal IME and CentOS 6 have not been verified for this version. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
           NOTES
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_type=(--prerelease)

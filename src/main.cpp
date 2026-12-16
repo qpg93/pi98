@@ -2,6 +2,7 @@
 #include "local.hpp"
 #include "skills.hpp"
 #include "tools.hpp"
+#include "terminal.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -10,7 +11,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.2.1"
+#define PI98_VERSION "0.3.0"
 #endif
 
 namespace {
@@ -22,7 +23,8 @@ void print_help()
               << "       pi98 --help | --version\n"
               << "Read Pi's models.json and settings.json from ~/.pi/agent.\n"
               << "Without a prompt, start a terminal chat or read one prompt from stdin.\n"
-              << "In terminal chat, use /model to list or switch models.\n"
+              << "In terminal chat, use /help for editor keys and commands.\n"
+              << "Use --plain to disable the inline editor and terminal styling.\n"
               << "Text replies stream by default; use --no-stream for buffered replies.\n"
               << "Workspace tools default on in a terminal; --no-tools disables them.\n"
               << "--tools requires terminal input and stderr. --auto-skills offers skills in tool mode.\n"
@@ -66,30 +68,49 @@ void print_fragment(const std::string& text)
 
 class TerminalText : public pi98::TextSink {
 public:
-    TerminalText() : started_(false) {}
+    explicit TerminalText(const pi98::Terminal* ui) : ui_(ui), started_(false), ticks_(0) {}
     ~TerminalText() { end_message(); }
+    virtual void waiting()
+    {
+        if (ui_ && ui_->enabled() && !started_)
+            std::cout << '\r' << "|/-\\"[ticks_++ % 4] << " Waiting" << std::flush;
+    }
     virtual void end_message()
     {
+        stop_waiting();
         if (started_)
             std::cout << '\n' << std::flush;
         started_ = false;
     }
     virtual void delta(const std::string& text)
     {
+        stop_waiting();
+        if (!started_ && ui_)
+            ui_->assistant();
         started_ = true;
         print_fragment(text);
         std::cout.flush();
     }
 private:
+    void stop_waiting()
+    {
+        if (ticks_)
+            std::cout << "\r\033[K" << std::flush;
+        ticks_ = 0;
+    }
+    const pi98::Terminal* ui_;
     bool started_;
+    unsigned int ticks_;
 };
 
 void answer(const pi98::Model& model, picojson::array& history, bool stream, pi98::ToolAccess* access,
-            const pi98::Skills* automatic, pi98::Skill& active)
+            const pi98::Skills* automatic, pi98::Skill& active, const pi98::Terminal* ui = 0)
 {
-    TerminalText output;
+    TerminalText output(ui);
     const std::string reply = pi98::run_turn(model, history, access, automatic, &active, stream ? &output : 0);
     if (!stream) {
+        if (ui)
+            ui->assistant();
         print_fragment(reply);
         std::cout << '\n';
     }
@@ -113,7 +134,7 @@ std::string model_label(const std::string& provider, const std::string& id)
 }
 
 void model_command(const std::string& args, const std::string& dir, pi98::Model& current,
-                   picojson::array& history, pi98::Skill& active, pi98::ToolAccess* access)
+                   picojson::array& history, pi98::Skill& active, pi98::ToolAccess* access, pi98::Terminal& ui)
 {
     std::istringstream tokens(args);
     std::string first, second, extra;
@@ -138,6 +159,7 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
                                               pi98::load_model(dir, current.provider, first);
     const bool same_route = next.provider == current.provider && next.url == current.url && next.headers == current.headers;
     current = next;
+    ui.clear_history();
     if (access && access->allow_reads) {
         access->allow_reads = false;
         std::cerr << "pi98: workspace read permission reset\n";
@@ -153,16 +175,22 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
 }
 
 void chat(pi98::Model model, const std::string& dir, bool project_skills,
-          bool stream, pi98::ToolAccess* access, const pi98::Skills* automatic)
+          bool stream, pi98::ToolAccess* access, const pi98::Skills* automatic, bool plain)
 {
     picojson::array history;
     pi98::Skill active;
-    std::cout << "Pi98 chat. Use /model to switch models, /skills to list skills, /clear to reset, and /quit to exit.\n";
+    pi98::Terminal ui(plain);
+    ui.welcome(PI98_VERSION);
     std::string line;
-    while (std::cout << "> " << std::flush, std::getline(std::cin, line)) {
+    while (ui.prompt(model, stream, access, line)) {
+        if (line == "/help") {
+            ui.help();
+            continue;
+        }
         if (line == "/quit")
             break;
         if (line == "/clear") {
+            ui.clear_history();
             if (access)
                 access->allow_reads = false;
             history.clear();
@@ -173,9 +201,9 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             continue;
         if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
             try {
-                model_command(line.substr(6), dir, model, history, active, access);
+                model_command(line.substr(6), dir, model, history, active, access, ui);
             } catch (const std::runtime_error& error) {
-                std::cerr << "pi98: " << error.what() << " (model unchanged)\n";
+                ui.error(std::string(error.what()) + " (model unchanged)");
             }
             continue;
         }
@@ -196,13 +224,13 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 line = use_skill(active, space == std::string::npos ? "" : line.substr(space + 1));
             }
             history.push_back(message("user", line));
-            answer(model, history, stream, access, automatic, active);
+            answer(model, history, stream, access, automatic, active, &ui);
         } catch (const std::runtime_error& error) {
             if (access && history.size() > before + 1)
                 std::cerr << "pi98: earlier approved actions were not rolled back\n";
             history.resize(before);
             active = previous_skill;
-            std::cerr << "pi98: " << error.what() << '\n';
+            ui.error(error.what());
         }
     }
 }
@@ -221,6 +249,7 @@ int main(int argc, char* argv[])
     }
     std::string dir, provider, model, prompt, skill_path;
     bool check = false;
+    bool plain = false;
     bool show_skills = false;
     bool project_skills = false;
     bool force_tools = false;
@@ -234,6 +263,8 @@ int main(int argc, char* argv[])
         const std::string arg = argv[i];
         if (!positional && arg == "--") {
             positional = true;
+        } else if (!positional && arg == "--plain") {
+            plain = true;
         } else if (!positional && arg == "--check-config") {
             check = true;
         } else if (!positional && arg == "--list-skills") {
@@ -312,7 +343,7 @@ int main(int argc, char* argv[])
         const pi98::Skills skills = auto_skills ? pi98::discover_skills(dir, project_skills) : pi98::Skills();
         const pi98::Skills* automatic = auto_skills ? &skills : 0;
         if (!has_prompt && terminal && skill_path.empty()) {
-            chat(selected, dir, project_skills, stream, access, automatic);
+            chat(selected, dir, project_skills, stream, access, automatic, plain);
             return 0;
         }
         if (!has_prompt && !terminal) {

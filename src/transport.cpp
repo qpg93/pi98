@@ -261,7 +261,11 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
             channel.events = POLLIN;
             channel.revents = 0;
             const int ready = poll(&channel, 1, 100);
-            if (!ready || (ready < 0 && errno == EINTR))
+            if (!ready) {
+                stream->waiting();
+                continue;
+            }
+            if (ready < 0 && errno == EINTR)
                 continue;
             if (ready < 0)
                 throw std::runtime_error("Could not poll the model stream");

@@ -1,6 +1,6 @@
 # Interactive agent and inline terminal plan
 
-**Status:** First milestone implemented for v0.2.1. Verified with the source bundle on CentOS 7.7 (GCC 4.8.5, curl 7.29.0) using loopback fixtures and a live DeepSeek read of a synthetic file through a temporary SOCKS tunnel. The v0.3.0 inline editor is next.
+**Status:** First milestone implemented for v0.2.1. Verified with the source bundle on CentOS 7.7 (GCC 4.8.5, curl 7.29.0) using loopback fixtures and a live DeepSeek read of a synthetic file through a temporary SOCKS tunnel. The v0.3.0 inline editor passed pseudo-terminal tests on CentOS 7.7 with its stock compiler and curl. Manual GNOME Terminal IME and scrollback checks and CentOS 6 verification are still pending.
 
 ## Reference and constraints
 

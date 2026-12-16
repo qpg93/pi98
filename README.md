@@ -66,6 +66,24 @@ Set the referenced environment variable in your shell without putting its value 
 
 The last command starts terminal chat; workspace tools are enabled by default in a terminal. Use `--no-tools` for a text-only endpoint, `/clear` to reset the conversation and read grant, and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
 
+### Terminal editor
+
+Start `./build/pi98` without a prompt to edit inline. The transcript stays in native terminal scrollback. The editor shows the current provider and model, streaming and tool modes, workspace read permission and working directory. `/help` lists the controls.
+
+| Key | Action |
+| --- | --- |
+| Enter / Ctrl-J | Send / insert a newline |
+| Left / Right, Home / End | Move by UTF-8 character or jump to the ends of the draft |
+| Backspace / Delete | Remove the previous / next character |
+| Ctrl-U / Ctrl-K | Erase before / after the cursor |
+| Up / Down | Recall earlier prompts or return to the draft |
+| Tab | Complete a slash command or show matching commands |
+| Ctrl-C / Ctrl-D | Clear the draft / exit if empty |
+
+Pasting in a terminal with bracketed paste support inserts text, including newlines, without sending it. Press Enter to submit. For terminals without bracketed paste, use Ctrl-J to enter multiple lines or pipe the prompt instead. Drafts are limited to 64 KiB. Pi98 remembers up to 64 inputs in memory only, skipping consecutive duplicates. `/clear`, selecting a model or exiting clears input recall. Approval answers are never added to recall.
+
+The editor uses POSIX terminal controls and the system UTF-8 locale for character widths. It needs no additional packages. `--plain` keeps the original line prompt. Pi98 also uses plain input for `TERM=dumb`, non-UTF-8 locales, redirected streams or unavailable terminal dimensions. Set `NO_COLOR=1` to disable colors without disabling editing. One-shot prompts do not start the editor.
+
 ### Streaming replies
 
 Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
