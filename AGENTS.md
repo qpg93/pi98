@@ -1,6 +1,6 @@
 # Working on Pi98
 
-Pi98 is an independent, Pi-inspired coding CLI for machines where users cannot install new tools. The deployment target is CentOS 6 with GCC 4.4.7, the system `curl`, and a local build from a single source script.
+Pi98 is an independent, Pi-inspired coding CLI for machines where users cannot install new tools. The deployment targets are CentOS 6 and RHEL 6 with GCC 4.4.7, the system `curl`, and a local build from a single source script.
 
 ## Compatibility
 
@@ -37,4 +37,4 @@ Run from the repository root:
 
 Use `make clean` before switching compilers. `make bundle VERSION=X.Y.Z` generates `dist/pi98-source.sh`. Check `.pi/local-deployment.md` if present before deploying; keep it untracked. Remove staging files after verification and preserve shared user configuration.
 
-Wait for GCC and Clang CI on the release commit before tagging. Verify the published source script and Linux executable archive against `SHA256SUMS`, then compare the source script with the deployed copy. Report the environments actually tested: modern CI and CentOS 7 do not prove CentOS 6 compatibility.
+Wait for GCC and Clang CI on the release commit before tagging. Verify the published source script and Linux executable archive against `SHA256SUMS`, then compare the source script with the deployed copy. Report the environments actually tested: modern CI and CentOS 7 do not prove CentOS 6 or RHEL 6 compatibility. Treat graphical GNOME Terminal font, IME, paste and character-width checks as separate from PTY tests. Keep network data, sessions and pipes UTF-8. Apply legacy character conversion at terminal boundaries only.

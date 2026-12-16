@@ -4,13 +4,14 @@ A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines
 
 Pi98 supports streaming chat, local Agent Skills, workspace tools and private local sessions with OpenAI-compatible chat endpoints. It reads Pi's model configuration but does not share Pi's session format or extension runtime.
 
-[Build](#build-on-centos-6-from-one-file) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
+[Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ## Quick start
 
 With the executable on hand and a provider configured, start in your project directory. Replace `./pi98` with the path to your binary if needed.
 
 ```sh
+./pi98 --check-terminal              # No provider configuration required
 ./pi98 --check-config                # Local validation only
 ./pi98                               # New interactive chat
 ./pi98 -c                            # Continue the latest compatible chat
@@ -23,7 +24,7 @@ With the executable on hand and a provider configured, start in your project dir
 
 In chat, type `/help` for commands and editor keys. Both help screens put each description on an indented line below its label and wrap the text for the terminal. To page the CLI reference, use `./pi98 --help | more`. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
 
-## Build on CentOS 6 from one file
+## Build on CentOS 6 or RHEL 6 from one file
 
 Save the `-source.sh` asset from [GitHub Releases](https://github.com/qpg93/pi98/releases) as `pi98-source.sh` in a writable directory. Then run:
 
@@ -33,7 +34,34 @@ sh pi98-source.sh
 ./pi98 --version
 ```
 
-The script uses the local `g++` (or the executable specified by `CXX`) and standard Linux utilities. It does not need Make, Python, root, or a network connection. It leaves `./pi98` in the current directory without installing it or overwriting an existing file. Use `./pi98` instead of `./build/pi98` in the examples below. The prebuilt executable is for the documented modern Linux runner, not CentOS 6.
+The script uses the local `g++` (or the executable specified by `CXX`) and standard Linux utilities. It does not need Make, Python, root, or a network connection. It leaves `./pi98` in the current directory without installing it or overwriting an existing file. Use `./pi98` instead of `./build/pi98` in the examples below. The prebuilt executable is for the documented modern Linux runner, not CentOS 6 or RHEL 6. Encoding conversion uses glibc's built-in iconv interface, not an external program or a new package.
+
+## GNOME Terminal on CentOS 6 and RHEL 6
+
+Check the actual window where you plan to work. SSH and build tests cannot verify fonts, input methods or terminal menu settings.
+
+```sh
+locale charmap
+locale -a | grep -i utf
+./pi98 --check-terminal
+```
+
+The check needs no credentials and makes no model request. It shows the locale codeset, editor mode and a visual width probe. Two CJK characters should align with four digits. In older GNOME Terminal versions, check **Terminal > Set Character Encoding**. Prefer UTF-8 and match it to an installed locale from `locale -a`. Do not assume `C.UTF-8` exists on EL6. For example, if `en_US.utf8` is installed:
+
+```sh
+LC_ALL=en_US.utf8 ./pi98 --check-terminal
+LC_ALL=en_US.utf8 ./pi98
+```
+
+| Symptom | What to try |
+| --- | --- |
+| Random characters instead of CJK | Match the terminal menu to `locale charmap`. Try `./pi98 --terminal-encoding UTF-8 --plain` in a UTF-8 terminal. |
+| Legacy Chinese encoding required | Use `--terminal-encoding GBK`, `GB2312` or `GB18030` to match the terminal. Pi98 also detects these locale codesets automatically and uses plain mode. |
+| Empty boxes or missing glyphs | Select an installed font with CJK coverage. `--ascii` escapes non-ASCII terminal reply characters. |
+| Cursor drift, bad wrapping or IME placement | Use `--plain`. Old VTE and libc width tables can disagree, especially for combining marks, emoji and ambiguous-width characters. `NO_COLOR` does not disable cursor movement. |
+| ASCII escapes in the C locale | Select an installed UTF-8 locale. Unknown locales default to plain mode, UTF-8 input validation and escaped terminal replies. |
+
+Conversion applies to terminal prompts, replies and displayed provider reasoning, not filenames, file formats or approval previews. Unrepresentable output uses Unicode escapes. Malformed prompts are not sent. A mismatched encoding can still decode to valid but unintended characters. Check the probe before sending sensitive text. Requests, snapshots, redirected replies and stdin pipes stay UTF-8. Older terminals may lack bracketed paste: avoid pasting unreviewed multiline text.
 
 ## Build from a checkout
 
@@ -311,5 +339,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Live context and task control](docs/2026-12-16T171813Z-live-tasks-plan.md)
 - [Terminal rendering and task feedback](docs/2026-12-16T173726Z-terminal-rendering-plan.md)
 - [Permission modes and trusted lookups](docs/2026-12-16T174207Z-permission-modes-plan.md)
+- [EL6 terminal compatibility](docs/2026-12-16T174435Z-el6-terminal-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

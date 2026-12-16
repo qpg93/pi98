@@ -48,6 +48,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_live.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_render.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_permissions.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_encoding.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -82,6 +83,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **CentOS 6 and RHEL 6 terminals:** Run `./pi98 --check-terminal` before chat. Prefer a UTF-8 locale and matching GNOME Terminal encoding. Use `--plain` for cursor issues, `--ascii` for missing glyphs, or `--terminal-encoding GBK`, `GB2312` or `GB18030` for a matching legacy terminal. Pipes and sessions remain UTF-8.
+
           **Permissions:** `--read-only` locks out edits, writes, Bash and `/git`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
 
           **Terminal feedback:** Color chat now highlights Markdown and fenced code as it arrives. Use `/render off` or `--no-render` to disable highlighting. `/details` shows up to eight local tool previews; `/details clear` forgets them. Model `cost.input` and `cost.output` rates enable cost estimates when complete usage is available.
@@ -118,7 +121,7 @@ jobs:
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Pseudo-terminal and loopback tests with stock curl 7.29.0 covered project settings, file completion and approvals, Git status, private sessions, search scope, tool budgets, diff review, terminal editing, cancellation and model switching. Synthetic provider tests covered thinking, usage, compaction and cancellation in both streaming and buffered mode. CentOS 6 has not been verified for this version. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
+          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Pseudo-terminal and loopback tests with stock curl 7.29.0 covered project settings, file completion and approvals, Git status, private sessions, search scope, tool budgets, diff review, terminal editing, cancellation and model switching. Synthetic provider tests covered thinking, usage, compaction and cancellation in both streaming and buffered mode. CentOS 6, RHEL 6 and graphical IME behavior have not been verified for this version. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6 or RHEL 6.
           NOTES
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_type=(--prerelease)

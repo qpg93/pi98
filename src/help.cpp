@@ -58,6 +58,9 @@ void print_help()
     h.item("-c, --continue", "Resume the latest compatible chat in this workspace. Interactive only.");
     h.item("--no-session", "Do not read or save sessions. Interactive chat saves locally by default.");
     h.item("--plain", "Use a simple line prompt without the inline editor or colors.");
+    h.item("--check-terminal", "Check locale, editor mode and CJK width locally. No configuration or network needed.");
+    h.item("--terminal-encoding NAME", "Override the terminal encoding: UTF-8, GBK, GB2312 or GB18030. Match the terminal menu. Pipes and files stay UTF-8.");
+    h.item("--ascii", "Use plain mode and escape non-ASCII terminal replies. Does not change model text or saved sessions.");
     h.item("--context-window N", "Override contextWindow in tokens. Without either, chat uses a local 65536-token budget. A ~ marks an estimate.");
     h.item("--max-tokens N", "Override maxTokens, the output cap per request. Default: provider limit. This is not the context window.");
     h.item("--no-auto-compact", "Disable automatic summaries at 80% context or history limits. Each summary makes an extra model request.");

@@ -1,15 +1,14 @@
 #include "terminal.hpp"
 #include "editor.hpp"
 #include "live.hpp"
+#include "encoding.hpp"
 #include "local.hpp"
 
 #include <algorithm>
 #include <cerrno>
-#include <clocale>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
-#include <langinfo.h>
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
@@ -197,10 +196,13 @@ void Live::tick()
             }
             if (escape_ && key != '\r' && key != '\n')
                 draft_.input(27);
-            if (key == '\r' || (escape_ && key == '\n'))
+            if (key == '\r' || (escape_ && key == '\n')) {
+                if (draft_.input('\r') != Editor::submit)
+                    throw std::runtime_error("Invalid in-flight input; correction not sent");
                 submit(escape_);
-            else
+            } else {
                 draft_.input(key);
+            }
             escape_ = false;
         }
         last_ = 0;
@@ -362,7 +364,7 @@ Terminal::Terminal(bool plain) : enabled_(false), color_(false)
     struct winsize size;
     if (plain || !term || !*term || std::string(term) == "dumb" || !isatty(STDIN_FILENO) ||
         !isatty(STDOUT_FILENO) || !isatty(STDERR_FILENO) || !window(size) || size.ws_col < 12 || size.ws_row < 3 ||
-        !std::setlocale(LC_CTYPE, "") || std::string(nl_langinfo(CODESET)) != "UTF-8")
+        !inline_encoding())
         return;
     char cwd[PATH_MAX];
     workspace_ = getcwd(cwd, sizeof(cwd)) ? preview_line(cwd) : ".";
@@ -439,8 +441,17 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
             return true;
         }
     }
-    std::cout << "> " << std::flush;
-    return static_cast<bool>(std::getline(std::cin, line));
+    for (;;) {
+        std::cout << "> " << std::flush;
+        if (!std::getline(std::cin, line))
+            return false;
+        try {
+            line = prompt_utf8(line, true);
+            return true;
+        } catch (const std::runtime_error&) {
+            error("Invalid or oversized terminal input; prompt not sent. Check --check-terminal.");
+        }
+    }
 }
 
 } // namespace pi98

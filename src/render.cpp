@@ -1,4 +1,6 @@
 #include "render.hpp"
+#include "encoding.hpp"
+#include <unistd.h>
 
 #include <iostream>
 
@@ -56,7 +58,10 @@ void Renderer::reset()
     column_ = ticks_ = word_ = 0;
 }
 
-void Renderer::plain(const std::string& text, std::ostream& out) { out << clean_text(text); }
+void Renderer::plain(const std::string& text, std::ostream& out)
+{
+    out << terminal_text(clean_text(text), &out == &std::cerr ? STDERR_FILENO : STDOUT_FILENO);
+}
 
 int Renderer::style(const std::string& text, std::size_t pos)
 {
@@ -126,7 +131,7 @@ void Renderer::write(const std::string& text)
 {
     const std::string clean = clean_text(text);
     if (!enabled_) {
-        std::cout << clean;
+        std::cout << terminal_text(clean, STDOUT_FILENO);
         return;
     }
     // Reset after every fragment so a cancellation never colors the prompt.

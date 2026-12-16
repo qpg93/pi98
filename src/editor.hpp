@@ -26,7 +26,7 @@ private:
     const std::vector<std::string>& history_;
     std::size_t position_, cursor_;
     std::string text_, draft_, pending_, hint_, pasted_;
-    bool pasting_, overflow_, mentions_;
+    bool pasting_, overflow_, mentions_, invalid_;
 };
 
 } // namespace pi98

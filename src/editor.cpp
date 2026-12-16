@@ -32,7 +32,7 @@ bool printable(const std::string& text)
 } // namespace
 
 Editor::Editor(const std::vector<std::string>& history, bool mentions) :
-    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions) {}
+    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions), invalid_(false) {}
 
 void Editor::clear()
 {
@@ -43,7 +43,7 @@ void Editor::clear()
     pending_.clear();
     pasted_.clear();
     hint_.clear();
-    pasting_ = overflow_ = false;
+    pasting_ = overflow_ = invalid_ = false;
 }
 
 void Editor::insert(const std::string& text)
@@ -200,8 +200,14 @@ Editor::Action Editor::input(unsigned char byte)
             return editing;
         }
     }
-    if (!pending_.empty() && (byte & 0xc0) != 0x80)
+    if (!pending_.empty() && (byte & 0xc0) != 0x80) {
         pending_.clear();
+        invalid_ = true;
+    }
+    if (invalid_) {
+        hint_ = "Invalid UTF-8: Ctrl-C to clear; check terminal encoding";
+        return editing;
+    }
     switch (byte) {
     case '\r': return submit;
     case '\n': insert("\n"); break;
@@ -224,8 +230,12 @@ Editor::Action Editor::input(unsigned char byte)
             wchar_t wc;
             const std::size_t n = mbrtowc(&wc, pending_.data(), pending_.size(), &state);
             if (n != static_cast<std::size_t>(-2)) {
-                if (n == pending_.size() && wcwidth(wc) >= 0)
+                if (n == pending_.size() && wcwidth(wc) >= 0) {
                     insert(pending_);
+                } else {
+                    invalid_ = true;
+                    hint_ = "Invalid input: Ctrl-C to clear; try --plain";
+                }
                 pending_.clear();
             }
         }

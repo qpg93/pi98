@@ -270,6 +270,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         if (!calls) {
             if (!content.is<std::string>() || content.get<std::string>().empty())
                 throw std::runtime_error("Expected text at choices[0].message.content in the model response");
+            validate_text(content.get<std::string>(), 4UL * 1024UL * 1024UL);
             assistant["content"] = content;
             history.push_back(value(assistant));
             if (stats)

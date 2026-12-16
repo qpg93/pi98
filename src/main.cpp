@@ -5,6 +5,7 @@
 #include "terminal.hpp"
 #include "sessions.hpp"
 #include "render.hpp"
+#include "encoding.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -447,7 +448,8 @@ int main(int argc, char* argv[])
         std::cout << "pi98 " << PI98_VERSION << '\n';
         return 0;
     }
-    std::string dir, provider, model, prompt, skill_path;
+    std::string dir, provider, model, prompt, skill_path, terminal_encoding;
+    bool ascii = false, diagnostic = false;
     pi98::ToolAccess permissions;
     bool check = false;
     Options options;
@@ -469,6 +471,16 @@ int main(int argc, char* argv[])
             options.resume = true;
         } else if (!positional && arg == "--no-session") {
             options.sessions = false;
+        } else if (!positional && arg == "--check-terminal") {
+            diagnostic = true;
+        } else if (!positional && arg == "--ascii") {
+            ascii = true;
+        } else if (!positional && arg == "--terminal-encoding") {
+            if (++i == argc || !*argv[i]) {
+                std::cerr << "pi98: --terminal-encoding requires a name; see --help\n";
+                return 2;
+            }
+            terminal_encoding = argv[i];
         } else if (!positional && arg == "--no-render") {
             options.render = false;
         } else if (!positional && arg == "--plain") {
@@ -541,6 +553,10 @@ int main(int argc, char* argv[])
             positional = true;
         }
     }
+    if (diagnostic && (has_prompt || !skill_path.empty() || check || show_skills || options.resume)) {
+        std::cerr << "pi98: incompatible terminal inspection options; see --help\n";
+        return 2;
+    }
     if ((check || show_skills) && (has_prompt || !skill_path.empty() || (check && show_skills))) {
         std::cerr << "pi98: incompatible inspection options; see --help\n";
         return 2;
@@ -561,6 +577,11 @@ int main(int argc, char* argv[])
     }
     options.stream = !no_stream;
     try {
+        pi98::configure_encoding(terminal_encoding, ascii);
+        if (diagnostic) {
+            pi98::check_terminal(options.plain);
+            return 0;
+        }
         if (dir.empty())
             dir = agent_dir();
         if (show_skills) {
@@ -577,6 +598,7 @@ int main(int argc, char* argv[])
             std::cout << "Configuration OK (openai-completions)\n";
             return 0;
         }
+        pi98::encoding_notice();
         if (tools && (!terminal || !isatty(STDERR_FILENO)))
             throw std::runtime_error("--tools requires terminal input and stderr for approvals");
         pi98::ToolAccess* access = tools ? &permissions : 0;
@@ -602,6 +624,7 @@ int main(int argc, char* argv[])
             if (std::cin.bad())
                 throw std::runtime_error("Cannot read the prompt from stdin");
         }
+        prompt = pi98::prompt_utf8(prompt, terminal);
         pi98::Skill active;
         if (access && (!prompt.empty() || !skill_path.empty()))
             prompt = access->project.expand(prompt, access->allow_reads);
