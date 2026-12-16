@@ -1,4 +1,5 @@
 #include "pi98.hpp"
+#include "context.hpp"
 #include "local.hpp"
 #include "stream.hpp"
 
@@ -177,7 +178,7 @@ std::string timeout_message(const CurlReport& report, const Model& model, bool p
     return message.str();
 }
 
-std::string request(const pi98::Model& model, const std::string& json, EventStream* stream = 0)
+std::string request(const pi98::Model& model, const std::string& json, EventStream* stream, TextSink* monitor)
 {
     if (json.size() > 1024UL * 1024UL)
         throw std::runtime_error("The conversation exceeds the 1 MiB request limit; start a new chat");
@@ -252,6 +253,8 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     char buffer[8192];
     for (;;) {
         interrupt.check();
+        if (monitor)
+            monitor->tick();
         struct pollfd channel = { source.get(), POLLIN, 0 };
         const int ready = poll(&channel, 1, 100);
         if (!ready) {
@@ -283,6 +286,8 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
             }
         }
     }
+    if (monitor)
+        monitor->tick();
     const int exit_code = child.wait(interrupt);
     if (exit_code == 127)
         throw std::runtime_error("Cannot find or start curl on PATH");
@@ -309,7 +314,7 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 } // namespace
 
 Reply complete(const Model& model, const picojson::array& messages,
-               const picojson::array& tools, TextSink* stream, bool request_usage)
+               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor)
 {
     picojson::object payload;
     payload["model"] = picojson::value(model.id);
@@ -322,13 +327,24 @@ Reply complete(const Model& model, const picojson::array& messages,
     }
     if (!tools.empty())
         payload["tools"] = picojson::value(tools);
+    if (model.max_tokens) {
+        unsigned int cap = model.max_tokens;
+        if (model.context_window) {
+            const double available = model.context_window - estimate_tokens(picojson::value(payload).serialize());
+            if (available < 1)
+                throw std::runtime_error("Estimated input fills contextWindow; shorten the prompt or compact history");
+            if (available < cap)
+                cap = static_cast<unsigned int>(available);
+        }
+        payload[model.max_tokens_field] = picojson::value(static_cast<double>(cap));
+    }
     const std::string body = picojson::value(payload).serialize();
     if (stream) {
         EventStream events(*stream, !tools.empty());
-        request(model, body, &events);
+        request(model, body, &events, monitor);
         return events.finish();
     }
-    const picojson::value response = parse_json(request(model, body), "model response");
+    const picojson::value response = parse_json(request(model, body, 0, monitor), "model response");
     if (response.is<picojson::object>()) {
         const picojson::value& choices = response.get("choices");
         if (choices.is<picojson::array>() && !choices.get<picojson::array>().empty()) {

@@ -187,6 +187,8 @@ void EventStream::dispatch()
     if (!frame.get("error").is<picojson::null>())
         throw std::runtime_error("The model endpoint returned a streaming error event");
     usage_.read(frame.get("usage"));
+    if (frame.get("usage").is<picojson::object>() && usage_.total >= 0)
+        sink_.progress(usage_.total);
     const picojson::value& choices = frame.get("choices");
     if (!choices.is<picojson::array>())
         throw std::runtime_error("Expected choices in the model stream");

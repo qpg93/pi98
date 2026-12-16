@@ -58,7 +58,9 @@ void print_help()
     h.item("-c, --continue", "Resume the latest compatible chat in this workspace. Interactive only.");
     h.item("--no-session", "Do not read or save sessions. Interactive chat saves locally by default.");
     h.item("--plain", "Use a simple line prompt without the inline editor or colors.");
-    h.item("--no-auto-compact", "Disable automatic summaries. Each summary makes an extra model request.");
+    h.item("--context-window N", "Override contextWindow in tokens. Without either, chat uses a local 65536-token budget. A ~ marks an estimate.");
+    h.item("--max-tokens N", "Override maxTokens, the output cap per request. Default: provider limit. This is not the context window.");
+    h.item("--no-auto-compact", "Disable automatic summaries at 80% context or history limits. Each summary makes an extra model request.");
     h.section("Models and configuration");
     h.item("--agent-dir DIR", "Read configuration and store sessions here. Defaults to PI_CODING_AGENT_DIR or ~/.pi/agent.");
     h.item("--provider ID", "Select a provider from models.json.");
@@ -102,7 +104,15 @@ void Terminal::help() const
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/usage", "Show last-request and cumulative token counts.");
     h.item("/compact", "Summarize older turns with the current model (one extra request).");
-    h.item("/compact on|off", "Enable or disable automatic summaries.");
+    h.item("/compact on|off", "Toggle automatic summaries, including inside tool loops at 80% context. A ~ marks estimated tokens.");
+    h.section("Task control");
+    h.item("/continue", "Send a new request from a paused task, retaining completed tool results.");
+    h.item("/discard", "Forget a paused task without undoing completed actions.");
+    if (enabled_) {
+        h.item("During a reply: Enter", "Send a correction. Skip pending tools or follow up after a final answer.");
+        h.item("Alt-Enter or /queue TEXT", "Queue a follow-up to run after the task completes.");
+        h.item("Esc or /pause", "Pause an active model request. Ctrl-C cancels instead.");
+    }
     h.section("Workspace and skills");
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");

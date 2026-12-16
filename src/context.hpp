@@ -6,19 +6,24 @@
 namespace pi98 {
 
 picojson::value message(const char* role, const std::string& text);
+double estimate_tokens(const std::string& text);
+unsigned int budget(unsigned int window);
+std::string meter(double count, unsigned int window, bool estimated);
 
 class UsageStats {
 public:
     UsageStats();
     void add(const TokenUsage& usage, bool summary = false);
-    std::string report(unsigned int window) const;
+    std::string report(const Model& model) const;
     std::string status(unsigned int window) const;
     bool near_limit(unsigned int window) const;
-    void invalidate_context() { context_ = -1; }
+    void estimate(double n) { estimate_ = n; }
+    double current() const { return context_ >= 0 ? context_ : estimate_; }
+    void invalidate_context() { context_ = estimate_ = -1; }
 private:
     TokenUsage last_, totals_;
     unsigned int requests_, incomplete_;
-    double context_;
+    double context_, estimate_;
 };
 
 struct Conversation {
@@ -30,7 +35,7 @@ struct Conversation {
     bool summarized;
     std::size_t turns() const;
     bool needs_compaction(unsigned int window) const;
-    void compact(const Model& model, bool stream, bool automatic);
+    void compact(const Model& model, bool stream, bool automatic, bool active = false);
 };
 
 } // namespace pi98

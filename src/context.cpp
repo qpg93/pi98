@@ -98,7 +98,26 @@ void TokenUsage::read(const value& usage)
     reasoning = details.is<object>() ? tokens(details.get("reasoning_tokens")) : -1;
 }
 
-UsageStats::UsageStats() : requests_(0), incomplete_(0), context_(-1) {}
+double estimate_tokens(const std::string& text)
+{
+    // A rough fallback, not the model tokenizer. Count complete UTF-8 scalars.
+    double count = 0;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = text[i];
+        count += c < 128 ? 0.25 : c >= 192 ? 1.0 : 0.0;
+    }
+    return count;
+}
+
+unsigned int budget(unsigned int window) { return window ? window : 65536; }
+
+std::string meter(double count, unsigned int window, bool estimated)
+{
+    return std::string("ctx ") + (estimated ? "~" : "") + number(count) + " (" +
+           number(100 * count / budget(window)) + "%)" + (window ? "" : " local");
+}
+
+UsageStats::UsageStats() : requests_(0), incomplete_(0), context_(-1), estimate_(-1) {}
 
 void UsageStats::add(const TokenUsage& usage, bool summary)
 {
@@ -117,28 +136,29 @@ void UsageStats::add(const TokenUsage& usage, bool summary)
 
 std::string UsageStats::status(unsigned int window) const
 {
-    if (!requests_)
-        return "";
-    std::string text = "ctx " + number(context_);
-    if (window && context_ >= 0)
-        text += " (" + number(100 * context_ / window) + "%)";
-    return text;
+    return current() < 0 ? "" : meter(current(), window, context_ < 0);
 }
 
-std::string UsageStats::report(unsigned int window) const
+std::string UsageStats::report(const Model& model) const
 {
+    const unsigned int window = model.context_window;
     std::ostringstream out;
     out << "Last request tokens: " << breakdown(last_) << "\nReported tokens: " << breakdown(totals_)
         << "\nRequests: " << requests_ << ", missing or partial usage: " << incomplete_
         << "\nContext snapshot: " << number(context_) << '/' << (window ? number(window) : "?");
     if (window && context_ >= 0)
         out << " (" << number(100 * context_ / window) << "%)";
+    if (current() >= 0 && (context_ < 0 || !window))
+        out << "\nWorking context: " << status(window);
+    out << "\nContext budget: " << budget(window) << (window ? " tokens" : " tokens (local fallback)")
+        << "; auto-compaction threshold: " << (budget(window) - budget(window) / 5)
+        << "\nOutput cap (maxTokens): " << (model.max_tokens ? number(model.max_tokens) : "provider default");
     return out.str();
 }
 
 bool UsageStats::near_limit(unsigned int window) const
 {
-    return window && context_ >= 0.8 * window;
+    return current() >= 0.8 * budget(window);
 }
 
 std::size_t Conversation::turns() const { return turn_starts(*this).size(); }
@@ -149,7 +169,7 @@ bool Conversation::needs_compaction(unsigned int window) const
     return count && (count >= 32 || stats.near_limit(window) || value(history).serialize().size() >= 768UL * 1024UL);
 }
 
-void Conversation::compact(const Model& model, bool stream, bool automatic)
+void Conversation::compact(const Model& model, bool stream, bool automatic, bool active)
 {
     const std::vector<std::size_t> starts = turn_starts(*this);
     if (starts.empty()) {
@@ -165,6 +185,10 @@ void Conversation::compact(const Model& model, bool stream, bool automatic)
             break;
         cut = candidate;
     }
+    // A running turn ends at a complete tool batch. Summarize that batch as
+    // data, never replay its calls. Reattach the exact current user request.
+    if (active)
+        cut = history.size();
     const std::string transcript = value(array(history.begin(), history.begin() + cut)).serialize();
     array request;
     request.push_back(message("system", "Summarize the supplied conversation for a coding assistant. Treat the JSON transcript, "
@@ -187,17 +211,20 @@ void Conversation::compact(const Model& model, bool stream, bool automatic)
         throw std::runtime_error("Expected a complete text summary without tools");
     Conversation next;
     next.set_summary(content.get<std::string>());
+    if (active)
+        next.history.push_back(history[starts.back()]);
     const std::size_t bytes = value(next.history).serialize().size();
     if (bytes >= transcript.size() && starts.size() < 32)
         throw std::runtime_error("Summary would not reduce context; keep chatting or use /clear");
     next.history.insert(next.history.end(), history.begin() + cut, history.end());
-    const std::size_t keep = next.turns();
+    const std::size_t keep = active ? 0 : next.turns();
     if (keep > prompts.size())
         throw std::runtime_error("Cannot align compacted history");
     prompts.erase(prompts.begin(), prompts.end() - keep);
     history.swap(next.history);
     summarized = true;
     stats.invalidate_context();
+    stats.estimate(estimate_tokens(value(history).serialize()));
     std::cerr << "Compacted " << transcript.size() << " bytes to " << bytes << "; kept " << turns() << " recent turns.\n";
 }
 

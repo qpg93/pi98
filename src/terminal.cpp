@@ -1,5 +1,6 @@
 #include "terminal.hpp"
 #include "editor.hpp"
+#include "live.hpp"
 #include "local.hpp"
 
 #include <algorithm>
@@ -47,10 +48,12 @@ void handle_signal(int number)
         stopping = number;
 }
 
+} // namespace
+
 // Keep signal handlers async-safe; unwind the editor before stopping or exiting.
 class EditingMode {
 public:
-    EditingMode() : count_(0), active_(false)
+    explicit EditingMode(bool live = false) : count_(0), active_(false), live_(live)
     {
         if (tcgetattr(STDIN_FILENO, &saved_) != 0)
             return;
@@ -70,14 +73,16 @@ public:
         raw.c_cc[VTIME] = 0;
         if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
             active_ = true;
-            std::cout << "\033[?2004h" << std::flush;
+            if (!live_)
+                std::cout << "\033[?2004h" << std::flush;
         }
     }
     ~EditingMode()
     {
         if (active_) {
             while (tcsetattr(STDIN_FILENO, TCSANOW, &saved_) != 0 && errno == EINTR) {}
-            std::cout << "\033[?2004l" << std::flush;
+            if (!live_)
+                std::cout << "\033[?2004l" << std::flush;
         }
         while (count_) {
             --count_;
@@ -91,8 +96,136 @@ private:
     struct termios saved_;
     struct sigaction previous_[sizeof(signals) / sizeof(signals[0])];
     std::size_t count_;
-    bool active_;
+    bool active_, live_;
 };
+
+Live::Live(Task* task, unsigned int window) : task_(task), window_(window), column_(0), tokens_(0),
+    last_(0), visible_(false), exact_(false), escape_(false), draft_(empty_, false), mode_(0) {}
+
+Live::~Live() { finish(); }
+
+void Live::begin(double tokens)
+{
+    if (!task_)
+        return;
+    tokens_ = tokens;
+    exact_ = false;
+    last_ = 0;
+    column_ = 0;
+    escape_ = false;
+    mode_ = new EditingMode(true);
+}
+
+void Live::clear()
+{
+    if (visible_)
+        std::cout << "\033[K" << std::flush;
+    visible_ = false;
+}
+
+void Live::finish()
+{
+    clear();
+    delete mode_;
+    mode_ = 0;
+    if (stopping && task_) {
+        const int signal = stopping;
+        stopping = 0;
+        raise(signal == SIGTSTP ? SIGSTOP : signal);
+    }
+}
+
+void Live::track(const std::string& text)
+{
+    if (!mode_)
+        return;
+    tokens_ += estimate_tokens(text);
+    exact_ = false;
+    const std::size_t newline = text.rfind('\n');
+    if (newline != std::string::npos)
+        column_ = 0;
+    for (std::size_t i = newline + 1; i < text.size(); ++i)
+        column_ += text[i] == '\t' ? 8 : 1;
+}
+
+void Live::update(double tokens)
+{
+    exact_ = true;
+    tokens_ = tokens;
+    last_ = 0;
+}
+
+void Live::submit(bool queued)
+{
+    std::string text = draft_.text();
+    draft_.clear();
+    if (text == "/pause") {
+        task_->paused = true;
+        throw RequestCancelled();
+    }
+    if (text.compare(0, 7, "/queue ") == 0) {
+        text.erase(0, 7);
+        queued = true;
+    }
+    if (text.empty())
+        return;
+    if (text[0] == '/' || task_->queue.size() >= 8 || text.size() + task_->steering.size() > text_limit)
+        throw std::runtime_error("Invalid in-flight message: use plain text, up to eight queued prompts");
+    if (queued)
+        task_->queue.push_back(text);
+    else
+        task_->steering += (task_->steering.empty() ? "" : "\n") + text;
+}
+
+void Live::tick()
+{
+    if (!mode_ || !mode_->active())
+        return;
+    if (interrupted || stopping)
+        throw RequestCancelled();
+    struct pollfd input = {STDIN_FILENO, POLLIN, 0};
+    if (poll(&input, 1, 0) > 0 && (input.revents & POLLIN)) {
+        char data[4096];
+        const ssize_t n = read(STDIN_FILENO, data, sizeof(data));
+        for (ssize_t i = 0; i < n; ++i) {
+            const unsigned char key = data[i];
+            if (key == 3)
+                throw RequestCancelled();
+            if (key == 27) {
+                escape_ = true;
+                continue;
+            }
+            if (escape_ && key != '\r' && key != '\n')
+                draft_.input(27);
+            if (key == '\r' || (escape_ && key == '\n'))
+                submit(escape_);
+            else
+                draft_.input(key);
+            escape_ = false;
+        }
+        last_ = 0;
+    } else if (escape_) {
+        task_->paused = true;
+        throw RequestCancelled();
+    }
+    const double now = clock_seconds();
+    if (visible_ && now - last_ < 0.1)
+        return;
+    last_ = now;
+    clear();
+    struct winsize size;
+    if (!window(size) || size.ws_col < 16)
+        return;
+    const std::string label = !draft_.text().empty() ? " > " + preview_line(draft_.text()) :
+        std::string("  ") + meter(tokens_, window_, !exact_) + (!task_->steering.empty() ? " | steering" : "") +
+        (!task_->queue.empty() ? " | queued" : "");
+    if (column_ + 12 < size.ws_col) {
+        std::cout << "\0337" << label.substr(0, size.ws_col - column_ - 1) << "\0338" << std::flush;
+        visible_ = true;
+    }
+}
+
+namespace {
 
 // Only the frame below the committed transcript belongs to us. Never enter
 // the alternate screen, hide the hardware cursor or erase the scrollback.

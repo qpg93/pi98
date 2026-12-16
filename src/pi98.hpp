@@ -16,7 +16,8 @@ struct Model {
     bool remote_http;
     unsigned int connect_timeout_seconds;
     unsigned int request_timeout_seconds;
-    unsigned int context_window;
+    unsigned int context_window, max_tokens;
+    std::string max_tokens_field;
     bool stream_usage;
     picojson::object headers;
 };
@@ -31,6 +32,9 @@ const unsigned int max_tool_calls = 64;
 class TextSink {
 public:
     virtual ~TextSink() {}
+    virtual void begin(double) {}
+    virtual void tick() {}
+    virtual void progress(double) {}
     virtual void waiting() {}
     virtual void delta(const std::string&) {}
     virtual void thinking(const std::string&) {}
@@ -61,7 +65,7 @@ struct Reply {
 
 void display_thinking(const picojson::value& message, TextSink& sink);
 Reply complete(const Model& model, const picojson::array& messages,
-               const picojson::array& tools, TextSink* stream, bool request_usage);
+               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor = 0);
 
 }
 

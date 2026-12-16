@@ -14,6 +14,7 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98 --check-config                # Local validation only
 ./pi98                               # New interactive chat
 ./pi98 -c                            # Continue the latest compatible chat
+./pi98 --context-window 128000        # Example: set a known input + output window
 ./pi98 --no-session --no-tools       # No saved session or workspace tools
 ./pi98 --no-project                  # Keep tools but skip project integration
 ./pi98 -h                            # Same grouped reference as --help
@@ -58,7 +59,7 @@ For example, `models.json` can contain:
       "baseUrl": "https://gateway.example.com/v1",
       "api": "openai-completions",
       "apiKey": "$GATEWAY_API_KEY",
-      "models": [{ "id": "my-model" }]
+      "models": [{ "id": "my-model", "contextWindow": 128000, "maxTokens": 8192 }]
     }
   }
 }
@@ -126,9 +127,24 @@ Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Parti
 
 - `/thinking on` or `--show-thinking` displays provider-returned `reasoning_content` or `reasoning` text on stderr before the answer. `/thinking off` hides it. This is a display setting, not a request for extra reasoning. Pi98 does not add this field to conversation history.
 - `/usage` reports last-request and cumulative token counts since startup, `/clear` or model selection. This includes intermediate tool requests and summaries. `--usage` also prints counters on stderr. `?` means unknown; totals can be partial. Reported reasoning tokens are part of output, not added again.
-- Interactive streams and `--usage` request `stream_options.include_usage`. If a gateway rejects this field, set `"compat": {"supportsUsageInStreaming": false}` on its provider or model in `models.json`. Model settings take precedence. Set the optional model `contextWindow` in tokens to show a percentage. The editor shows the latest normal response's total, not a measurement of the next prompt.
+- Interactive streams and `--usage` request `stream_options.include_usage`. If a gateway rejects this field, set `"compat": {"supportsUsageInStreaming": false}` on its provider or model in `models.json`. Model settings take precedence. Set the model `contextWindow` to the full context capacity in tokens, **not** `maxTokens` (the separate output limit). For example, with a window of 128000 and an output limit of 8192, the 80% threshold is 102400 tokens. `--context-window N` overrides the configured window for this run, including after model switches. Without either value, Pi98 labels and uses a local 65536-token budget, not a claim about the model. Use `/usage` to check the effective budget and threshold.
+- Set `maxTokens` on the model or use `--max-tokens N` to cap each completion, including summaries. Pi98 reduces this cap to estimated remaining space when a window is configured. With no cap, it omits the field for provider defaults. The wire field is `max_tokens` unless provider or model `compat.maxTokensField` selects `max_completion_tokens` (model wins). Both CLI token limits accept 1–2147483647. Substitute values supported by your actual endpoint for the example above.
+- During requests the inline meter shows `ctx ~N` estimates (roughly one token per four ASCII bytes or per non-ASCII character), corrected by provider usage when available. It may hide when the line has no space. Usage reported by a provider may include hidden reasoning. Billing totals are separate and never filled in with estimates.
 - `/compact` makes an extra, potentially billable request to the current model without tools, replacing older complete turns with a summary. Up to two recent turns are kept intact when space permits. Summaries can lose details. No reasoning display or tool execution occurs in that request. A failed or cancelled summary leaves history intact and does not send a pending prompt.
-- Automatic compaction runs before a new chat prompt at 32 turns, 768 KiB of serialized history or 80% of a configured context window with reported usage. It pauses after failure. Use `--no-auto-compact`, `/compact off` or `/compact on` to control it. The 1 MiB request limit also applies to summaries. There is no automatic retry on a provider error.
+- Chat checks 80% after an answer and between complete tool batches, including estimated new tool results. It also checks 32 turns or 768 KiB of history before a new prompt. Mid-task summaries preserve the current request and replace prior batches with notes, not replayable calls. A summary can lose details and costs an extra request. It never runs mid-response. A large initial prompt or single batch can still exceed the model window or the 1 MiB request limit before compaction. Automatic compaction pauses on failure. Use `--no-auto-compact`, `/compact off` or `/compact on`. One-shot prompts never auto-compact.
+
+### Control a running task
+
+In the inline editor, while a model request is in flight:
+
+| Input | Effect |
+| --- | --- |
+| Text, then Enter | Steer the task. Skip the pending tool batch and supply the correction. If the model has already finished, send a follow-up instead. |
+| `/queue TEXT` or Alt-Enter after text | Queue a follow-up after the task succeeds (up to eight). Each can make additional paid requests. |
+| Esc or `/pause` | Stop this model request and keep the task in memory. |
+| Ctrl-C | Cancel the request, not previously approved side effects. |
+
+These controls do not answer approval prompts or interrupt a running command. Use `/continue` to send a **new** request from a paused task or `/discard` to forget it. A transport error after tools, or a failed mid-task summary, can also leave a paused task. Completed tool results are retained in memory; no partial response or pending task is restored from disk. A third consecutive batch with identical names and arguments is stopped before execution. There are no automatic retries.
 
 ### Switch models during chat
 
@@ -268,5 +284,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Local sessions](docs/2026-12-16T164548Z-session-plan.md)
 - [Tool loop continuation](docs/2026-12-16T165139Z-tool-budget-continuation-plan.md)
 - [Project awareness and file references](docs/2026-12-16T170518Z-project-awareness-plan.md)
+- [Live context and task control](docs/2026-12-16T171813Z-live-tasks-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

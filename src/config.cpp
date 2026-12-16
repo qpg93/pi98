@@ -51,6 +51,29 @@ unsigned int timeout_field(const object& obj, const char* key, unsigned int fall
     throw std::runtime_error(error.str());
 }
 
+unsigned int token_limit(const object& model, const char* name)
+{
+    const value* entry = member(model, name);
+    if (!entry)
+        return 0;
+    const double n = entry->is<double>() ? entry->get<double>() : 0;
+    if (!(n >= 1 && n <= 2147483647.0 && n == static_cast<unsigned int>(n)))
+        throw std::runtime_error(std::string("Model ") + name + " must be a positive integer up to 2147483647");
+    return static_cast<unsigned int>(n);
+}
+
+std::string output_field(const object& config, const std::string& fallback)
+{
+    const value* compat = member(config, "compat");
+    const value* field = compat && compat->is<object>() ? member(compat->get<object>(), "maxTokensField") : 0;
+    if (!field)
+        return fallback;
+    if (!field->is<std::string>() || (field->get<std::string>() != "max_tokens" &&
+        field->get<std::string>() != "max_completion_tokens"))
+        throw std::runtime_error("compat.maxTokensField must be max_tokens or max_completion_tokens");
+    return field->get<std::string>();
+}
+
 bool stream_usage(const object& config, bool fallback)
 {
     const value* compat = member(config, "compat");
@@ -290,14 +313,9 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const std::string model_url = text_field(*m, "baseUrl");
     result.url = endpoint(model_url.empty() ? text_field(p, "baseUrl") : model_url,
                           allow_insecure_http && allow_insecure_http->get<bool>(), result.remote_http);
-    result.context_window = 0;
-    const value* window = member(*m, "contextWindow");
-    if (window) {
-        const double n = window->is<double>() ? window->get<double>() : 0;
-        if (!(n >= 1 && n <= 2147483647.0 && n == static_cast<unsigned int>(n)))
-            throw std::runtime_error("Model contextWindow must be a positive integer up to 2147483647");
-        result.context_window = static_cast<unsigned int>(n);
-    }
+    result.context_window = token_limit(*m, "contextWindow");
+    result.max_tokens = token_limit(*m, "maxTokens");
+    result.max_tokens_field = output_field(*m, output_field(p, "max_tokens"));
     result.stream_usage = stream_usage(*m, stream_usage(p, true));
     result.connect_timeout_seconds = timeout_field(p, "connectTimeoutSeconds", 30, 120);
     result.request_timeout_seconds = timeout_field(p, "requestTimeoutSeconds", 120, 600);

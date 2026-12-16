@@ -4,6 +4,7 @@
 #include "context.hpp"
 #include "skills.hpp"
 #include "project.hpp"
+#include "live.hpp"
 
 namespace pi98 {
 
@@ -26,7 +27,7 @@ struct ToolActivity {
     std::string subject, summary;
 };
 
-std::string run_turn(const Model& model, picojson::array& history, ToolAccess* access,
+std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                      const Skills* automatic, Skill* active, bool stream, TextSink& output, UsageStats* stats);
 void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& active);
 std::string relative_path(std::string path);

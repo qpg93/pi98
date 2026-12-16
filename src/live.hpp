@@ -1,0 +1,48 @@
+#ifndef PI98_LIVE_HPP
+#define PI98_LIVE_HPP
+
+#include "context.hpp"
+#include "editor.hpp"
+#include <deque>
+#include <set>
+
+namespace pi98 {
+
+struct Task {
+    Task() : calls(0), repeats(0), paused(false), automatic(false) {}
+    Conversation chat;
+    std::string original, steering, previous;
+    std::deque<std::string> queue;
+    std::set<std::string> used;
+    std::size_t calls, repeats;
+    bool paused, automatic;
+};
+
+class EditingMode;
+
+// A transient right-hand suffix; no alternate screen or cursor position query.
+class Live {
+public:
+    Live(Task* task, unsigned int window);
+    ~Live();
+    void begin(double tokens);
+    void tick();
+    void update(double tokens);
+    void clear();
+    void track(const std::string& text);
+    void finish();
+private:
+    Live(const Live&);
+    Live& operator=(const Live&);
+    void submit(bool queued);
+    Task* task_;
+    unsigned int window_, column_;
+    double tokens_, last_;
+    bool visible_, exact_, escape_;
+    std::vector<std::string> empty_;
+    Editor draft_;
+    EditingMode* mode_;
+};
+
+} // namespace pi98
+#endif

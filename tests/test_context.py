@@ -117,15 +117,17 @@ def exercise(binary, root, server, flags):
         terminal.command('check')
         assert server.requests[-1]['messages'][0]['content'] == 'seed'
         terminal.command('/clear')
-        terminal.command('large')
-        assert b'Auto-compacting' in terminal.command('continue')
+        assert b'Auto-compacting' in terminal.command('large')
+        terminal.command('continue')
         assert server.requests[-1]['messages'][1]['content'] == 'Summary marker.'
         assert b'Requests: 3' in terminal.command('/usage')
+        terminal.command('/compact off')
         terminal.command('missing')
         info = terminal.command('/usage')
         assert b'Last request tokens: input ?, output ?, total ?' in info and b'partial usage: 1' in info
         terminal.command('/clear')
         terminal.command('large')
+        terminal.command('/compact on')
         server.mode = 'incomplete'
         before = len(server.requests)
         assert b'prompt not sent' in terminal.command('never-sent')

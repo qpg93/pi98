@@ -222,15 +222,27 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
         std::cout << "none (64 per response)\n";
 }
 
-std::string run_turn(const Model& model, array& history, ToolAccess* access,
+std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                      const Skills* automatic, Skill* active, bool stream, TextSink& output, UsageStats* stats)
 {
-    std::set<std::string> used;
-    std::size_t count = 0;
+    array& history = task.chat.history;
+    std::set<std::string>& used = task.used;
+    std::size_t& count = task.calls;
     for (;;) {
         std::set<std::string> offered;
         const array tools = access ? advertise(automatic, offered, active && !active->name.empty()) : array();
-        const Reply reply = complete(model, history, tools, stream ? &output : 0, stats != 0);
+        const double input = estimate_tokens(value(history).serialize()) + estimate_tokens(value(tools).serialize());
+        output.begin(input);
+        Reply reply;
+        try {
+            reply = complete(model, history, tools, stream ? &output : 0, stats != 0, &output);
+        } catch (const RequestCancelled&) {
+            throw;
+        } catch (const std::runtime_error&) {
+            if (count && stats)
+                task.paused = true;
+            throw;
+        }
         if (stats)
             stats->add(reply.usage);
         const object& response = reply.message;
@@ -249,6 +261,12 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
                 throw std::runtime_error("Expected text at choices[0].message.content in the model response");
             assistant["content"] = content;
             history.push_back(value(assistant));
+            if (stats)
+                stats->estimate(input + estimate_tokens(content.get<std::string>()));
+            if (!task.steering.empty()) {
+                task.queue.push_front(task.steering);
+                task.steering.clear();
+            }
             return content.get<std::string>();
         }
         if (!access)
@@ -261,25 +279,47 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
         count += batch.size();
         std::vector<Call> decoded;
         array replay;
+        std::string signature;
         for (array::const_iterator i = batch.begin(); i != batch.end(); ++i) {
             const Call call = decode(*i, used);
             decoded.push_back(call);
             object args, serialized;
             args["name"] = value(call.name);
             args["arguments"] = value(call.args);
+            signature += value(args).serialize();
             serialized["id"] = value(call.id);
             serialized["type"] = value("function");
             serialized["function"] = value(args);
             replay.push_back(value(serialized));
         }
+        task.repeats = signature == task.previous ? task.repeats + 1 : 1;
+        task.previous = signature;
+        if (task.repeats >= 3 && task.steering.empty())
+            throw std::runtime_error("Stopped before a third identical tool batch; review the task");
+        const bool redirect = !task.steering.empty();
+        if (redirect) {
+            std::size_t pos = history.size() - 1;
+            while (pos && history[pos].get("role").get<std::string>() != "user")
+                --pos;
+            history[pos] = message("user", history[pos].get("content").get<std::string>() + "\nUser update: " + task.steering);
+            task.original += "\nUser update: " + task.steering;
+            task.steering.clear();
+            std::cerr << "Steering: skipped the pending tool batch.\n";
+        }
         assistant["content"] = content.is<std::string>() ? content : value();
         assistant["tool_calls"] = value(replay);
         history.push_back(value(assistant));
+        double added = 0;
         for (std::size_t i = 0; i < decoded.size(); ++i) {
             const Call& call = decoded[i];
             object result;
             result["role"] = value("tool");
             result["tool_call_id"] = value(call.id);
+            if (redirect) {
+                result["content"] = value("Skipped: follow the user's updated request instead.");
+                history.push_back(value(result));
+                continue;
+            }
             ToolActivity activity(*access, call.name);
             try {
                 if (call.args.size() > 6 * text_limit + 4096)
@@ -294,7 +334,24 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
                 result["content"] = value(std::string("Error: ") + err.what());
             }
             activity.report(result["content"].get<std::string>().size());
+            added += estimate_tokens(value(result).serialize());
             history.push_back(value(result));
+        }
+        if (stats) {
+            const std::string transcript = value(history).serialize();
+            const double next = reply.usage.total >= 0 ? reply.usage.total + added :
+                estimate_tokens(transcript) + estimate_tokens(value(tools).serialize());
+            stats->estimate(next);
+            if (task.automatic && (next >= 0.8 * budget(model.context_window) || transcript.size() >= 768UL * 1024UL)) {
+                std::cerr << "Next request: " << meter(next, model.context_window, true) << '\n';
+                try {
+                    task.chat.compact(model, stream, true, true);
+                } catch (const std::runtime_error&) {
+                    task.paused = true;
+                    task.automatic = false;
+                    throw;
+                }
+            }
         }
     }
 }

@@ -90,7 +90,7 @@ void Editor::recall(int direction)
 void Editor::complete()
 {
     static const char* const commands[] = {"/help", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
-                                           "/thinking", "/usage", "/compact", "/new", "/resume", "/git"};
+                                           "/thinking", "/usage", "/compact", "/new", "/resume", "/git", "/continue", "/discard"};
     if (mentions_ && cursor_ == text_.size()) {
         std::string draft = text_;
         if (complete_reference(draft, hint_)) {
