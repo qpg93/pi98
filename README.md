@@ -14,6 +14,7 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98 --check-terminal              # No provider configuration required
 ./pi98 --check-config                # Local validation only
 ./pi98                               # New interactive chat
+./pi98 --no-banner                   # Skip the guide and its optional skill scan
 ./pi98 -c                            # Continue the latest compatible chat
 ./pi98 --context-window 128000        # Example: set a known input + output window
 ./pi98 --no-session --no-tools       # No saved session or workspace tools
@@ -132,7 +133,11 @@ Snapshots live in `<agent-dir>/.pi98-sessions/` (normally `~/.pi/agent/.pi98-ses
 
 ### Terminal editor
 
-Start `./build/pi98` without a prompt to edit inline. The transcript stays in native terminal scrollback. The editor shows the current provider and model, streaming and tool modes, workspace read permission and working directory. `/help` lists the controls.
+Start `./build/pi98` without a prompt to edit inline. The transcript stays in native terminal scrollback. Interactive startup shows a compact ASCII mark, version, selected model, useful keys, permissions, local storage, context budget and discovered skill names. No startup request is made. Names do not mean skill instructions have been sent. Project skills remain opt-in. `--no-banner` skips the welcome and its optional scan while keeping a short policy notice. Explicit `--auto-skills` still needs discovery. One-shot prompts and pipes do not show the guide.
+
+Press **Ctrl-O** while editing to show or hide a resource guide without submitting or losing the draft. Use `/startup` in any chat to print the full guide, including available skill commands. This refreshes manual skill discovery locally, or shows the fixed auto-skills catalog for this run. `/help` lists the controls.
+
+The editor shows the current provider and model, streaming and tool modes, workspace read permission and working directory.
 
 | Key | Action |
 | --- | --- |
@@ -140,6 +145,7 @@ Start `./build/pi98` without a prompt to edit inline. The transcript stays in na
 | Left / Right, Home / End | Move by UTF-8 character or jump to the ends of the draft |
 | Backspace / Delete | Remove the previous / next character |
 | Ctrl-U / Ctrl-K | Erase before / after the cursor |
+| Ctrl-O | Toggle the shortcut and resource guide without submitting |
 | Up / Down | Recall earlier prompts or return to the draft |
 | Tab | Complete a slash command or a workspace `@path` at the end of the draft |
 | Ctrl-C / Ctrl-D | Clear the draft / exit if empty |
@@ -345,5 +351,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Permission modes and trusted lookups](docs/2026-12-16T174207Z-permission-modes-plan.md)
 - [EL6 terminal compatibility](docs/2026-12-16T174435Z-el6-terminal-plan.md)
 - [Source review and offline performance comparison](docs/2026-12-16T175112Z-source-review-plan.md)
+- [Interactive startup guide](docs/2026-12-16T180200Z-startup-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

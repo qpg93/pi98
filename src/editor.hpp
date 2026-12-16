@@ -16,6 +16,7 @@ public:
     const std::string& text() const { return text_; }
     std::size_t cursor() const { return cursor_; }
     const std::string& hint() const { return hint_; }
+    bool more() const { return more_; }
 private:
     void insert(const std::string& text);
     void move(int direction, bool erase);
@@ -26,7 +27,7 @@ private:
     const std::vector<std::string>& history_;
     std::size_t position_, cursor_;
     std::string text_, draft_, pending_, hint_, pasted_;
-    bool pasting_, overflow_, mentions_, invalid_;
+    bool pasting_, overflow_, mentions_, invalid_, more_;
 };
 
 } // namespace pi98

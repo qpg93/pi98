@@ -32,7 +32,7 @@ bool printable(const std::string& text)
 } // namespace
 
 Editor::Editor(const std::vector<std::string>& history, bool mentions) :
-    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions), invalid_(false) {}
+    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions), invalid_(false), more_(false) {}
 
 void Editor::clear()
 {
@@ -43,7 +43,7 @@ void Editor::clear()
     pending_.clear();
     pasted_.clear();
     hint_.clear();
-    pasting_ = overflow_ = invalid_ = false;
+    pasting_ = overflow_ = invalid_ = more_ = false;
 }
 
 void Editor::insert(const std::string& text)
@@ -89,7 +89,7 @@ void Editor::recall(int direction)
 
 void Editor::complete()
 {
-    static const char* const commands[] = {"/help", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
+    static const char* const commands[] = {"/help", "/startup", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
                                            "/thinking", "/usage", "/compact", "/new", "/resume", "/git", "/continue", "/discard",
                                            "/render", "/details", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-reads",
@@ -213,6 +213,7 @@ Editor::Action Editor::input(unsigned char byte)
     case '\n': insert("\n"); break;
     case '\t': complete(); break;
     case '\033': pending_ = "\033"; break;
+    case 15: more_ = !more_; break;
     case 1: cursor_ = 0; break;
     case 5: cursor_ = text_.size(); break;
     case 4:

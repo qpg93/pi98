@@ -6,6 +6,8 @@
 - Reduce redundant whole-transcript copying and serialization. Inspect UTF-8 handling and repeated rendering or polling work. Keep changes focused, test edge cases and measure again under the same conditions.
 - Run offline tests and standalone builds, verify on CentOS 7 and wait for GCC and Clang CI before tagging. Report measured evidence separately from estimates and environments that were not tested.
 
+**Status:** Released as v0.10.0 (4aae22b). CentOS 7, GCC/Clang CI 49865937447 and release 49866578059 passed. Both assets matched the published SHA256SUMS and the source script matched the deployed copy. No graphical EL6 test was performed.
+
 ## Results
 
 Reviewed the first-party source and the bundle generator. The largest repeated work in a long chat was deep-copying and serializing the same history for the meter, request body, limit checks and successful commit. The request now serializes each message directly into its output string, derives its input estimate from that buffer and tracks the encoded length of additions. Successful turns transfer ownership of history without another deep copy. Steering remeasures edited history. A separate working copy still protects rollback. The SSE path retains a short tail for curl reporting rather than the complete wire body, while counting every received byte against the limit. Repaints are throttled, and oversized search lines are rejected before building a large display string.

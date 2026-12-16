@@ -56,6 +56,7 @@ void print_help()
     h.paragraph("Start in your project directory. Run pi98 for chat, pass a prompt for a single reply, or pipe text into stdin. Put options before the prompt.");
     h.section("Chat and sessions");
     h.item("-c, --continue", "Resume the latest compatible chat in this workspace. Interactive only.");
+    h.item("--no-banner", "Skip the startup guide and its skill scan. Keep the permission and storage notice. --auto-skills still discovers skills.");
     h.item("--no-session", "Do not read or save sessions. Interactive chat saves locally by default.");
     h.item("--plain", "Use a simple line prompt without the inline editor or colors.");
     h.item("--check-terminal", "Check locale, editor mode and CJK width locally. No configuration or network needed.");
@@ -136,10 +137,12 @@ void Terminal::help() const
     h.item("/skills", "List discovered skills locally.");
     h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");
     h.section("Controls");
+    h.item("/startup", "Show local shortcuts, model limits, permissions and skill names. No model request.");
     h.item("/help", "Show this help.");
     h.item("/quit", "Exit chat.");
     if (enabled_) {
         h.section("Editor keys");
+        h.paragraph("Ctrl-O: toggle the resource guide without losing the draft", 2);
         h.paragraph("Enter: send | Ctrl-J: newline | Tab: complete | Up/Down: history", 2);
         h.paragraph("Left/Right: move | Home/End: jump | Ctrl-U/K: erase before/after cursor", 2);
         h.paragraph("Ctrl-C: clear draft or cancel reply | Ctrl-D: exit if empty", 2);

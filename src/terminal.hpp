@@ -15,7 +15,7 @@ public:
     bool prompt(const Model& model, bool stream, const ToolAccess* access,
                 const UsageStats& stats, std::string& line);
     void clear_history() { history_.clear(); }
-    void welcome(const std::string& version) const;
+    void set_guide(const std::vector<std::string>& lines) { guide_ = lines; }
     void help() const;
     void assistant() const;
     void error(const std::string& message) const;
@@ -23,7 +23,7 @@ private:
     bool enabled_;
     bool color_;
     std::string workspace_;
-    std::vector<std::string> history_;
+    std::vector<std::string> history_, guide_;
 };
 
 } // namespace pi98

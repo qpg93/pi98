@@ -250,7 +250,7 @@ public:
         visible_ = false;
     }
     void draw(const Editor& editor, const struct winsize& size, bool color,
-              const std::string& title, const std::string& status)
+              const std::string& title, const std::string& status, const std::vector<std::string>& guide)
     {
         erase();
         const std::size_t width = size.ws_col > 1 ? size.ws_col - 1 : 0;
@@ -299,17 +299,22 @@ public:
         std::string rule = title.substr(0, width);
         rule.append(width - rule.size(), '-');
         std::ostringstream output;
+        const std::size_t extra = editor.more() ? std::min<std::size_t>(guide.size(), size.ws_row - count - 2) : 0;
+        for (std::size_t i = 0; i < extra; ++i)
+            output << style(color, guide[i][0] == '[' ? cyan : muted, guide[i].substr(0, width)) << "\r\n";
         output << style(color, muted, rule) << "\r\n";
         for (std::size_t i = first; i < first + count; ++i) {
             const char* prefix = !i ? "> " : i == first ? "^ " : "| ";
             output << style(color, cyan, prefix) << rows[i] << "\r\n";
         }
         std::string footer = editor.hint().empty() ? status : editor.hint();
-        if (first + count < rows.size())
+        if (editor.more() && extra < guide.size())
+            footer = "/startup full list | Ctrl-O close";
+        else if (first + count < rows.size())
             footer = "More below | " + footer;
         output << style(color, muted, footer.substr(0, width));
-        above_ = 1 + cursor_row - first;
-        output << '\r' << "\033[" << count + 1 - above_ << 'A' << "\033[" << cursor_col << 'C';
+        above_ = extra + 1 + cursor_row - first;
+        output << '\r' << "\033[" << count + 1 + extra - above_ << 'A' << "\033[" << cursor_col << 'C';
         std::cout << output.str() << std::flush;
         visible_ = true;
     }
@@ -318,7 +323,8 @@ private:
     bool visible_;
 };
 
-Editor::Action edit(Editor& editor, bool color, const std::string& title, const std::string& status)
+Editor::Action edit(Editor& editor, bool color, const std::string& title, const std::string& status,
+                    const std::vector<std::string>& guide)
 {
     Frame frame;
     struct winsize size = winsize();
@@ -335,7 +341,7 @@ Editor::Action edit(Editor& editor, bool color, const std::string& title, const 
             dirty = true;
         }
         if (dirty) {
-            frame.draw(editor, size, color, title, status);
+            frame.draw(editor, size, color, title, status, guide);
             dirty = false;
         }
         struct pollfd channel = { STDIN_FILENO, POLLIN, 0 };
@@ -376,14 +382,6 @@ Terminal::Terminal(bool plain) : enabled_(false), color_(false)
     color_ = !std::getenv("NO_COLOR");
 }
 
-void Terminal::welcome(const std::string& version) const
-{
-    if (enabled_)
-        std::cout << style(color_, cyan, "Pi98 " + version) << "  /help for keys and commands\n\n";
-    else
-        std::cout << "Pi98 chat. Use /model to switch models, /skills to list skills, /clear to reset, and /quit to exit.\n";
-}
-
 void Terminal::assistant() const
 {
     if (enabled_)
@@ -422,7 +420,7 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
                     enabled_ = color_ = false;
                     break;
                 }
-                result = edit(editor, color_, title, status);
+                result = edit(editor, color_, title, status, guide_);
             }
             if (stopping && stopping != SIGTSTP) {
                 raise(stopping);

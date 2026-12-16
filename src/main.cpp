@@ -6,6 +6,7 @@
 #include "sessions.hpp"
 #include "render.hpp"
 #include "encoding.hpp"
+#include "startup.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -14,15 +15,15 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.10.0"
+#define PI98_VERSION "0.10.1"
 #endif
 
 namespace {
 
 struct Options {
     Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true),
-                sessions(true), resume(false), render(true), verbose(false), window(0), max_tokens(0) {}
-    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render, verbose;
+                sessions(true), resume(false), render(true), verbose(false), banner(true), window(0), max_tokens(0) {}
+    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render, verbose, banner;
     unsigned int window, max_tokens;
 };
 
@@ -203,19 +204,28 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         sessions.resume(model, "", conversation);
         conversation.stats.estimate(pi98::estimate_tokens(picojson::value(conversation.history).serialize()));
     }
-    ui.welcome(PI98_VERSION);
-    if (options.sessions)
-        std::cerr << "pi98: local chat snapshots on (use --no-session to disable)\n";
-    if (!model.context_window)
-        std::cerr << "pi98: no contextWindow configured; using a local 65536-token budget (--context-window N)\n";
+    pi98::Startup startup(PI98_VERSION, options.sessions, automatic != 0);
+    if (options.banner || automatic)
+        startup.discover(automatic, dir, project_skills);
+    startup.welcome(model, access, ui.enabled(), ui.color(), options.banner);
     std::string line;
     for (;;) {
         if (!queue.empty()) {
             line = queue.front();
             queue.pop_front();
             std::cout << "Queued: " << pi98::preview_line(line) << '\n';
-        } else if (!ui.prompt(model, options.stream, access, conversation.stats, line)) {
-            break;
+        } else {
+            if (ui.enabled())
+                ui.set_guide(startup.guide(model, access, active, true, true));
+            if (!ui.prompt(model, options.stream, access, conversation.stats, line))
+                break;
+        }
+        if (line == "/startup") {
+            startup.discover(automatic, dir, project_skills);
+            const std::vector<std::string> lines = startup.guide(model, access, active, ui.enabled(), false);
+            for (std::size_t i = 0; i < lines.size(); ++i)
+                std::cout << lines[i] << '\n';
+            continue;
         }
         if (line == "/permissions" || line.compare(0, 13, "/permissions ") == 0) {
             try {
@@ -482,6 +492,8 @@ int main(int argc, char* argv[])
                 return 2;
             }
             terminal_encoding = argv[i];
+        } else if (!positional && arg == "--no-banner") {
+            options.banner = false;
         } else if (!positional && arg == "--no-render") {
             options.render = false;
         } else if (!positional && arg == "--plain") {
@@ -608,7 +620,7 @@ int main(int argc, char* argv[])
         pi98::ToolAccess* access = tools ? &permissions : 0;
         if (access && project)
             access->project.configure(access->limit);
-        if (tools)
+        if (tools && (has_prompt || !skill_path.empty()))
             std::cerr << (permissions.read_only ? "pi98: read-only workspace tools enabled for " :
                           "pi98: workspace tools enabled for ") << model_label(selected.provider, selected.id)
                       << " (use --no-tools for text only)\n";
