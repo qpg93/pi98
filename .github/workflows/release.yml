@@ -89,7 +89,7 @@ jobs:
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
           **License:** Pi98 is distributed under the MIT License. The bundled picojson code retains its BSD-2-Clause license. Both source and binary packages include the full notices.
 
-          **Interactive startup:** A compact ASCII welcome now shows the version, model, shortcuts, access mode and local skill names. Press Ctrl-O in the editor to toggle more resources without losing your draft. Use `/startup` in plain chat, or `--no-banner` to skip the initial guide and optional skill scan. This does not contact a model.
+          **Interactive startup:** A retro two-tone ASCII Pi98 wordmark introduces the version, model, shortcuts, access mode and local skill names. Press Ctrl-O in the editor to toggle more resources without losing your draft. Use `/startup` in plain chat, or `--no-banner` to skip the initial guide and optional skill scan. This does not contact a model.
 
           **CLI and performance:** `-V` / `--version` prints the version. `-v` / `--verbose` adds HTTP, timing and byte-count diagnostics to stderr without dumping request or response content. Long conversations now avoid redundant JSON serialization and retain less wire data during streaming.
 

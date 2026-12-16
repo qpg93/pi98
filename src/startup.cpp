@@ -50,7 +50,7 @@ std::string context(const Model& model)
 } // namespace
 
 Startup::Startup(const std::string& version, bool sessions, bool automatic) :
-    version_("Pi98 v" + version), sessions_(sessions), automatic_(automatic), scanned_(false) {}
+    version_("v" + version), sessions_(sessions), automatic_(automatic), scanned_(false) {}
 
 void Startup::discover(const Skills* catalog, const std::string& dir, bool project)
 {
@@ -76,27 +76,41 @@ void Startup::welcome(const Model& model, const ToolAccess* access, bool editor,
     const std::size_t width = columns();
     const char* cyan = "\033[1;36m";
     const char* dim = "\033[2m";
-    const std::string policy = tools(access) + (sessions_ ? "  |  sessions on (--no-session)" : "  |  sessions off");
+    const std::string storage = sessions_ ? "sessions on (--no-session)" : "sessions off";
+    const std::string policy = tools(access) + "  |  " + storage;
     if (!banner) {
         std::cerr << "pi98: " << policy << "  |  " << context(model) << '\n';
         return;
     }
-    if (editor && width >= 60) {
-        std::cout << '\n' << paint(color, cyan, "  ______  " + version_) << "   "
-                  << paint(color, dim, clip(route(model), width - 13 - version_.size())) << '\n'
-                  << paint(color, cyan, "   |  |   ") << "Enter send    Ctrl-J newline   Tab complete\n"
-                  << paint(color, cyan, "   |  |_  ") << "Esc pause     Ctrl-C cancel    Ctrl-D exit\n\n"
-                  << "  " << paint(color, cyan, "Ctrl-O") << " shortcuts and resources    "
-                  << paint(color, cyan, "/help") << " all commands\n";
+    if (editor && width >= 64) {
+        // Two ASCII cells per lit pixel keep the shape legible on tall CRT fonts.
+        static const char* const pi[] = {
+            "######   ##", "##   ##    ", "######   ##", "##       ##", "##       ##"
+        };
+        static const char* const digits[] = {
+            " #####    ##### ", "##   ##  ##   ##", " ######   ##### ", "     ##  ##   ##", " #####    ##### "
+        };
+        const char* amber = "\033[1;33m";
+        const std::string hints[] = {
+            paint(color, cyan, "Pi98 " + version_), paint(color, dim, clip(route(model), width - 35)),
+            "Enter send    Ctrl-J newline", "Esc pause     Ctrl-C cancel", "Ctrl-O more   /help commands"
+        };
+        std::cout << '\n';
+        for (std::size_t i = 0; i < 5; ++i)
+            std::cout << "  " << paint(color, cyan, pi[i]) << "  " << paint(color, amber, digits[i])
+                      << "    " << hints[i] << '\n';
+        std::cout << '\n';
     } else {
-        std::cout << paint(color, cyan, version_) << "  " << route(model) << '\n'
+        std::cout << "[ Pi98 ] " << version_ << '\n' << clip(route(model), width) << '\n'
                   << "/help commands  /quit exit\n" << (editor ? "Ctrl-O resources" : "/startup resources") << '\n';
     }
     const std::string status = policy + "  |  " + context(model);
     if (status.size() + 2 <= width)
         std::cout << paint(color, dim, "  " + status) << '\n';
-    else
+    else if (policy.size() + 2 <= width)
         std::cout << "  " << policy << "\n  " << context(model) << '\n';
+    else
+        std::cout << "  " << tools(access) << "\n  " << storage << "\n  " << context(model) << '\n';
     std::cout << '\n' << paint(color, "\033[1;32m", "  [Skills]") << '\n';
     if (names_.empty()) {
         std::cout << (scanned_ ? "    None found" : "    Not scanned");
@@ -124,7 +138,7 @@ std::vector<std::string> Startup::guide(const Model& model, const ToolAccess* ac
                                         const Skill& active, bool editor, bool compact) const
 {
     std::vector<std::string> lines;
-    lines.push_back(compact ? "[Resources]  Ctrl-O close  |  /startup full list" : "[Resources]  " + version_);
+    lines.push_back(compact ? "[Resources]  Ctrl-O close  |  /startup full list" : "[Resources]  Pi98 " + version_);
     lines.push_back("  Model     " + route(model));
     std::ostringstream limits;
     limits << "  Budget    " << context(model) << "  |  output ";

@@ -45,9 +45,9 @@ class DelayedEndpoint(Endpoint):
 
 
 class Chat(Terminal):
-    def __init__(self, binary, root, flags=(), term='xterm-256color', color=True):
+    def __init__(self, binary, root, flags=(), term='xterm-256color', color=True, cols=90):
         self.master, self.slave = os.openpty()
-        self.resize(24, 90)
+        self.resize(24, cols)
         self.saved = termios.tcgetattr(self.slave)
         self.buffer = b''
         env = dict(os.environ, TERM=term, LC_ALL=utf8_locale())

@@ -25,6 +25,7 @@ def exercise(binary, root, server):
         for label in (b'Pi98 v', b'fixture / demo', b'Ctrl-O', b'[Skills]', b'alpha, beta', b'read-only', b'sessions off'):
             assert label in out, (label, out)
         assert b'PRIVATE_' not in out and not server.requests
+        assert b'\x1b[1;36m######   ##' in out and b'\x1b[1;33m #####    ##### ' in out
         chat.write(b'draft\x0f')
         out = chat.expect(b'\x1b[1A\x1b[7C')
         assert b'[Resources]' in out and b'2 discovered' in out and b'draft' in out
@@ -46,6 +47,17 @@ def exercise(binary, root, server):
         assert b'/skill:alpha' in out and b'PRIVATE_' not in out and len(server.requests) == 1
     finally:
         chat.close()
+    for cols in (40, 80):
+        chat = Chat(binary, root, color=False, cols=cols)
+        try:
+            banner = chat.ready().split(b'\x1b')[0]
+            assert all(byte < 128 for byte in bytearray(banner))
+            if cols == 40:
+                assert b'[ Pi98 ] v' in banner and b'######' not in banner
+            else:
+                assert b'######   ##   #####    ##### ' in banner and b'Ctrl-O more' in banner
+        finally:
+            chat.close()
     for flags in (('--plain',), ('--no-banner', '--plain')):
         app = Terminal(binary, root, root, flags=flags)
         try:

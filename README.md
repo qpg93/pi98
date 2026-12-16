@@ -6,6 +6,14 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
+```text
+  ######   ##   #####    #####     Pi98 v0.10.1
+  ##   ##      ##   ##  ##   ##    example / code-model
+  ######   ##   ######   #####     Enter send    Ctrl-J newline
+  ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
+  ##       ##   #####    #####     Ctrl-O more   /help commands
+```
+
 ## Quick start
 
 With the executable on hand and a provider configured, start in your project directory. Replace `./pi98` with the path to your binary if needed.
@@ -133,7 +141,7 @@ Snapshots live in `<agent-dir>/.pi98-sessions/` (normally `~/.pi/agent/.pi98-ses
 
 ### Terminal editor
 
-Start `./build/pi98` without a prompt to edit inline. The transcript stays in native terminal scrollback. Interactive startup shows a compact ASCII mark, version, selected model, useful keys, permissions, local storage, context budget and discovered skill names. No startup request is made. Names do not mean skill instructions have been sent. Project skills remain opt-in. `--no-banner` skips the welcome and its optional scan while keeping a short policy notice. Explicit `--auto-skills` still needs discovery. One-shot prompts and pipes do not show the guide.
+Start `./build/pi98` without a prompt to edit inline. The transcript stays in native terminal scrollback. Interactive startup shows a retro Pi98 wordmark, version, selected model, useful keys, permissions, local storage, context budget and discovered skill names. The five-row lettering uses only ASCII, with cyan `Pi` and amber `98` on color terminals. Plain and narrow terminals use `[ Pi98 ]`. No startup request is made. Names do not mean skill instructions have been sent. Project skills remain opt-in. `--no-banner` skips the welcome and its optional scan while keeping a short policy notice. Explicit `--auto-skills` still needs discovery. One-shot prompts and pipes do not show the guide.
 
 Press **Ctrl-O** while editing to show or hide a resource guide without submitting or losing the draft. Use `/startup` in any chat to print the full guide, including available skill commands. This refreshes manual skill discovery locally, or shows the fixed auto-skills catalog for this run. `/help` lists the controls.
 
