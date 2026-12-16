@@ -2,9 +2,11 @@
 
 from __future__ import print_function
 
+import errno
 import fcntl
 import locale
 import os
+import select
 import signal
 import struct
 import subprocess
@@ -90,7 +92,38 @@ class Chat(Terminal):
         os.close(self.master)
 
 
+def check_help(binary):
+    for width in (40, 60, 80, 120):
+        master, slave = os.openpty()
+        try:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, width, 0, 0))
+            child = subprocess.Popen([binary, '--help'], stdout=slave, close_fds=True)
+            os.close(slave)
+            slave = None
+            output = b''
+            while select.select([master], [], [], 3)[0]:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError as error:
+                    if error.errno == errno.EIO:
+                        break
+                    raise
+                if not chunk:
+                    break
+                output += chunk
+            assert child.wait() == 0
+            lines = output.splitlines()
+            labels = [i for i, line in enumerate(lines) if line.startswith(b'  -')]
+            assert len(labels) >= 20 and all(lines[i + 1].startswith(b'      ') for i in labels)
+            assert max(map(len, lines)) <= min(78, width - 1)
+        finally:
+            os.close(master)
+            if slave is not None:
+                os.close(slave)
+
+
 def exercise(binary, root, server):
+    check_help(binary)
     chat = Chat(binary, root)
     try:
         frame = chat.ready()

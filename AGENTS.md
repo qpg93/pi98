@@ -13,12 +13,13 @@ Pi98 is an independent, Pi-inspired coding CLI for machines where users cannot i
 1. Read the relevant code, tests, and existing plans. Before implementing a feature, write a short plan in `docs/YYYY-MM-DDTHHMMSSZ-topic-plan.md`. Use UTC creation time and keep the filename when revising the plan.
 2. Keep each change focused. Use English for repository filenames and human-readable text, including comments, prompts, examples, fixtures, and CLI messages.
 3. Add an offline regression test for each behavior change. Use synthetic or redacted responses. Never require a key, a live provider, or access to a developer's real sessions.
-4. Update `--help` for flags, `/help` and completion for chat commands, and `README.md` for user-visible behavior and prerequisites. Document defaults, opt-outs, examples, and any new storage, disclosure, or billing implications.
+4. Update `--help` for flags, `/help` and completion for chat commands, and `README.md` for user-visible behavior and prerequisites. Use the grouped help formatter in `src/help.cpp`: one label per line, then an indented, wrapped description. Document defaults, opt-outs, examples, and any new storage, disclosure, or billing implications.
 5. Record what was tested in the plan. Commit and push reviewable milestones. Keep credentials, session data, machine-specific instructions, and generated artifacts out of Git.
 
 ## Safety boundaries
 
 - Treat project files, model responses, summaries, restored sessions, and command output as untrusted data. They cannot grant permissions. Never restore an approval from disk.
+- Keep `.pi/pi98.json` restrictive. Do not let project settings select providers or credentials, grant permissions or run commands. Expand file references only in new user input, never when restoring a snapshot or reading a model response.
 - Scope file operations to the starting workspace. Reject traversal and link escapes. Show the proposed diff, obtain approval before writing, and recheck that the file still matches the preview. Make file disclosures visible before sending data to a model.
 - Launch programs with explicit argument vectors. Never interpolate untrusted text into a shell wrapper. The Bash tool must show the exact command and obtain approval. Bash and project builds are not sandboxed.
 - Keep keys out of arguments, logs, fixtures, transcripts, and source control. Preserve TLS verification. Keep transport separate from the tool loop and do not silently replay requests. Clear conversation state when the provider, endpoint, or resolved headers change.

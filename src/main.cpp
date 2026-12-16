@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.6.0"
+#define PI98_VERSION "0.7.0"
 #endif
 
 namespace {
@@ -178,6 +178,8 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
         std::cerr << "pi98: workspace read permission reset\n";
     }
     if (!same_route) {
+        if (access)
+            access->project.reset();
         sessions.detach();
         conversation = pi98::Conversation();
         active = pi98::Skill();
@@ -226,6 +228,18 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             ui.help();
             continue;
         }
+        if (line == "/git") {
+            try {
+                if (!access || !access->project.git)
+                    throw std::runtime_error("Project Git status disabled");
+                access->project.status.clear();
+                access->project.status = pi98::git_status();
+                std::cout << pi98::branch_label() << ' ' << access->project.status << '\n';
+            } catch (const std::runtime_error& error) {
+                ui.error(error.what());
+            }
+            continue;
+        }
         if (line == "/tools") {
             pi98::show_tools(access, automatic, active);
             continue;
@@ -243,8 +257,10 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 sessions.resume(model, line.substr(8), conversation);
                 ui.clear_history();
                 active = pi98::Skill();
-                if (access)
+                if (access) {
                     access->allow_reads = false;
+                    access->project.reset();
+                }
             } catch (const std::runtime_error& error) {
                 ui.error(error.what());
             }
@@ -253,8 +269,10 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         if (line == "/clear" || line == "/new") {
             sessions.detach();
             ui.clear_history();
-            if (access)
+            if (access) {
                 access->allow_reads = false;
+                access->project.reset();
+            }
             conversation = pi98::Conversation();
             active = pi98::Skill();
             continue;
@@ -287,6 +305,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         }
         const std::size_t before = history.size();
         const pi98::Skill previous_skill = active;
+        const bool decided = access && access->project.decided;
         try {
             if (line == "/skills") {
                 pi98::list_skills(pi98::discover_skills(dir, project_skills));
@@ -300,8 +319,14 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 const std::string name = line.substr(7, space - 7);
                 const pi98::Skills skills = pi98::discover_skills(dir, project_skills);
                 active = pi98::load_named_skill(skills, name);
-                line = use_skill(active, space == std::string::npos ? "" : line.substr(space + 1));
+                line = space == std::string::npos ? "" : line.substr(space + 1);
             }
+            if (access) {
+                line = access->project.expand(line, access->allow_reads);
+                access->project.status.clear();
+            }
+            if (original.compare(0, 7, "/skill:") == 0)
+                line = use_skill(active, line);
             history.push_back(pi98::message("user", line));
             if (access)
                 access->color = ui.color();
@@ -313,6 +338,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 std::cerr << "pi98: earlier approved actions were not rolled back\n";
             history.resize(before);
             active = previous_skill;
+            if (access)
+                access->project.decided = decided;
             ui.error(error.what());
         }
     }
@@ -336,6 +363,7 @@ int main(int argc, char* argv[])
     Options options;
     bool show_skills = false;
     bool project_skills = false;
+    bool project = true;
     bool force_tools = false;
     bool no_tools = false;
     bool force_stream = false;
@@ -363,6 +391,8 @@ int main(int argc, char* argv[])
             check = true;
         } else if (!positional && arg == "--list-skills") {
             show_skills = true;
+        } else if (!positional && arg == "--no-project") {
+            project = false;
         } else if (!positional && arg == "--project-skills") {
             project_skills = true;
         } else if (!positional && arg == "--max-tool-calls") {
@@ -442,6 +472,8 @@ int main(int argc, char* argv[])
         if (tools && (!terminal || !isatty(STDERR_FILENO)))
             throw std::runtime_error("--tools requires terminal input and stderr for approvals");
         pi98::ToolAccess* access = tools ? &permissions : 0;
+        if (access && project)
+            access->project.configure(access->limit);
         if (tools)
             std::cerr << "pi98: workspace tools enabled for " << model_label(selected.provider, selected.id)
                       << " (use --no-tools for text only)\n";
@@ -462,6 +494,8 @@ int main(int argc, char* argv[])
                 throw std::runtime_error("Cannot read the prompt from stdin");
         }
         pi98::Skill active;
+        if (access && (!prompt.empty() || !skill_path.empty()))
+            prompt = access->project.expand(prompt, access->allow_reads);
         if (!skill_path.empty()) {
             active = pi98::load_skill(skill_path);
             prompt = use_skill(active, prompt);

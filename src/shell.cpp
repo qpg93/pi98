@@ -53,7 +53,7 @@ private:
 
 const int SignalScope::signals_[] = {SIGINT, SIGTERM, SIGHUP};
 
-void start_bash(int out, const std::string& command)
+void start_command(int out, const std::string& command, bool git)
 {
     Fd input(open("/dev/null", O_RDONLY | O_CLOEXEC));
     if (setpgid(0, 0) != 0 || input.get() < 0 || dup2(input.get(), STDIN_FILENO) < 0 ||
@@ -62,14 +62,20 @@ void start_bash(int out, const std::string& command)
     if (out > STDERR_FILENO)
         close(out);
     const char* const args[] = {"bash", "--noprofile", "--norc", "-c", command.c_str(), 0};
-    const char* const environment[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C", 0};
-    char* argv[sizeof(args) / sizeof(args[0])];
+    const char* const status[] = {"git", "--no-pager", "status", "--porcelain", 0};
+    const char* const environment[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LC_ALL=C",
+                                       git ? "GIT_OPTIONAL_LOCKS=0" : 0, 0};
+    char* argv[sizeof(args) / sizeof(args[0]) + sizeof(status) / sizeof(status[0])];
     char* envp[sizeof(environment) / sizeof(environment[0])];
-    for (std::size_t i = 0; i < sizeof(argv) / sizeof(argv[0]); ++i)
-        argv[i] = const_cast<char*>(args[i]);
+    const char* const* selected = git ? status : args;
+    for (std::size_t i = 0; ; ++i) {
+        argv[i] = const_cast<char*>(selected[i]);
+        if (!argv[i])
+            break;
+    }
     for (std::size_t i = 0; i < sizeof(envp) / sizeof(envp[0]); ++i)
         envp[i] = const_cast<char*>(environment[i]);
-    execve("/bin/bash", argv, envp);
+    execve(git ? "/usr/bin/git" : "/bin/bash", argv, envp);
     _exit(127);
 }
 
@@ -108,19 +114,8 @@ private:
     pid_t pid_;
 };
 
-} // namespace
-
-std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity)
+std::string capture(const std::string& command, unsigned int timeout, ToolActivity& activity, bool git)
 {
-    if (command.empty() || command.size() > 4096)
-        throw std::runtime_error("Expected a nonempty command of at most 4096 bytes");
-    validate_text(command, 4096);
-    std::ostringstream notice;
-    notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
-           << "and send its captured output to the model?\n--- command ---\n"
-           << preview_text(command) << "\n--- end command ---";
-    if (!activity.confirm(notice.str()))
-        return "Denied by user; command did not run.";
     const SignalScope signals;
     const double deadline = clock_seconds() + timeout;
     int ends[2];
@@ -130,6 +125,8 @@ std::string shell_tool(const std::string& command, unsigned int timeout, ToolAct
     if (fcntl(source.get(), F_SETFL, O_NONBLOCK) != 0)
         throw std::runtime_error("Could not configure the output pipe");
     if (interruption) {
+        if (git)
+            throw std::runtime_error("Git status interrupted");
         activity.failed = true;
         activity.summary = "Command interrupted before launch.";
         return activity.summary;
@@ -137,10 +134,10 @@ std::string shell_tool(const std::string& command, unsigned int timeout, ToolAct
     const pid_t pid = fork();
     if (pid == 0) {
         source.reset(-1);
-        start_bash(sink.get(), command);
+        start_command(sink.get(), command, git);
     }
     if (pid < 0)
-        throw std::runtime_error("Could not start bash");
+        throw std::runtime_error("Could not start command");
     Child child(pid);
     setpgid(pid, pid);
     sink.reset(-1);
@@ -213,10 +210,45 @@ std::string shell_tool(const std::string& command, unsigned int timeout, ToolAct
         summary << "Command terminated by signal " << WTERMSIG(status);
     activity.failed = interruption || timed_out || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
     activity.summary = summary.str() + (truncated ? " (output truncated)" : "");
+    if (git) {
+        if (activity.failed)
+            throw std::runtime_error("Git status failed: " + activity.summary);
+        return captured.empty() ? "clean" : "changes";
+    }
     summary << "\n" << preview_text(captured);
     if (truncated)
         summary << "\n[Output truncated after 32 KiB of command output.]";
     return summary.str();
+}
+
+} // namespace
+
+std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity)
+{
+    if (command.empty() || command.size() > 4096)
+        throw std::runtime_error("Expected a nonempty command of at most 4096 bytes");
+    validate_text(command, 4096);
+    std::ostringstream notice;
+    notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
+           << "and send its captured output to the model?\n--- command ---\n"
+           << preview_text(command) << "\n--- end command ---";
+    if (!activity.confirm(notice.str()))
+        return "Denied by user; command did not run.";
+    return capture(command, timeout, activity, false);
+}
+
+std::string git_status()
+{
+    if (branch_label().empty())
+        throw std::runtime_error("No readable .git/HEAD at the workspace root");
+    if (access("/usr/bin/git", X_OK) != 0)
+        throw std::runtime_error("Git is unavailable; branch display only");
+    if (!approve("Run /usr/bin/git --no-pager status --porcelain locally?\n"
+                 "Git can run repository helpers (not sandboxed, 5 second limit). Nothing is sent to the model.", 0))
+        return "not checked";
+    ToolAccess settings;
+    ToolActivity activity(settings, "git");
+    return capture("", 5, activity, true);
 }
 
 } // namespace pi98

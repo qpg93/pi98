@@ -3,6 +3,7 @@
 
 #include "context.hpp"
 #include "skills.hpp"
+#include "project.hpp"
 
 namespace pi98 {
 
@@ -11,6 +12,7 @@ struct ToolAccess {
     bool allow_reads;
     bool color;
     unsigned int limit;
+    Project project;
 };
 
 struct ToolActivity {

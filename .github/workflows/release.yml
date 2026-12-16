@@ -44,6 +44,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_search.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_context.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_sessions.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_project.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -78,11 +79,15 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          Interactive chat now saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
+          **Project awareness:** Start Pi98 in the workspace root. In tool mode, approve `AGENTS.md` as project context, attach files with `@path` or `@"two words.txt"`, and press Tab for local completion. The editor reads the branch directly. `/git` requests approval for a local change check because Git can run repository helpers. Use `--no-project` to skip project features or configure `agents`, `mentions`, `git` and `maxToolCalls` in `.pi/pi98.json`. Project settings cannot enable tools or change model credentials.
+
+          **Help:** Use `pi98 -h` or `pi98 --help` for grouped options, indented descriptions and examples. `/help` lists commands and editor keys.
+
+          Interactive chat saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
 
           `/thinking on` displays provider-returned reasoning separately. `/usage` reports token counts and the latest context snapshot. `/compact` summarizes older turns with the current model without tools. Automatic compaction may make an additional billable request; use `--no-auto-compact` or `/compact off` to disable it. For one-shot prompts, `--show-thinking` and `--usage` use stderr.
 
-          Pi98 offers native `ls`, `find` and literal `grep` for bounded workspace exploration without a shell. `/tools` shows available tools, read permissions and the per-turn budget. Tool calls now continue without a cumulative limit by default. Use `--max-tool-calls N` to set an explicit limit (1-64). Tool results show status and elapsed time. Changes have a line diff with color in the inline editor and still need approval.
+          Pi98 offers native `ls`, `find` and literal `grep` for bounded workspace exploration without a shell. `/tools` shows available tools, read permissions and the per-turn budget. Tool calls continue without a cumulative limit by default. Use `--max-tool-calls N` to set an explicit limit (1-64). Tool results show status and elapsed time. Changes have a line diff with color in the inline editor and still need approval.
 
           Interactive chat has a UTF-8 inline editor with a model and workspace status display, prompt history, arrow-key editing, multiline input and bracketed paste. Enter sends, Ctrl-J inserts a newline, Tab completes commands, and `/help` lists keys. Use `--plain` for the original line prompt. No new dependencies are required.
 
@@ -98,13 +103,13 @@ jobs:
 
           Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
 
-          Enter `y` to approve once or press Enter to decline. At a read or search prompt, `a` allows eligible non-hidden workspace files, directory listings and search results to be sent to the model for this conversation. Paths and ranges remain visible. `/clear`, selecting a model or exiting revokes this grant. Changes, commands and skill resources still require individual approval. Bash is not sandboxed.
+          Enter `y` to approve once or press Enter to decline. At a read or search prompt, `a` allows eligible non-hidden workspace files, directory listings and search results to be sent to the model for this conversation. Paths and ranges remain visible. `/clear`, `/new`, resuming, selecting a model or exiting revokes this grant. Changes, commands and skill resources still require individual approval. Bash is not sandboxed.
 
           Run `./pi98 --list-skills` to discover local skills. Add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling.
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Pseudo-terminal and loopback tests with stock curl 7.29.0 covered search scope and limits, tool budgets, diff review, terminal editing, cancellation and model switching. Synthetic provider tests covered thinking, usage, compaction and cancellation in both streaming and buffered mode. CentOS 6 has not been verified for this version. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
+          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Pseudo-terminal and loopback tests with stock curl 7.29.0 covered project settings, file completion and approvals, Git status, private sessions, search scope, tool budgets, diff review, terminal editing, cancellation and model switching. Synthetic provider tests covered thinking, usage, compaction and cancellation in both streaming and buffered mode. CentOS 6 has not been verified for this version. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
           NOTES
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_type=(--prerelease)

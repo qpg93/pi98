@@ -17,8 +17,9 @@ esac
 [ "$("$bin" -h)" = "$help" ] || fail '-h must match --help'
 printf '%s\n' "$help" | awk '
     length > 78 { exit 1 }
-    /^  -/ { if (getline <= 0 || $0 !~ /^      [^ ]/) exit 1; count++ }
-    END { if (count < 20) exit 1 }
+    description { if ($0 !~ /^      [^ ]/) exit 1; count++; description = 0 }
+    /^  -/ { description = 1 }
+    END { if (description || count < 20) exit 1 }
 ' || fail 'expected separate, indented option descriptions within 78 columns'
 
 version=$("$bin" --version) || fail '--version should succeed'

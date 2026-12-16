@@ -10,7 +10,7 @@ namespace pi98 {
 class Editor {
 public:
     enum Action { editing, submit, quit, suspend };
-    explicit Editor(const std::vector<std::string>& history);
+    Editor(const std::vector<std::string>& history, bool mentions);
     Action input(unsigned char byte);
     void clear();
     const std::string& text() const { return text_; }
@@ -26,7 +26,7 @@ private:
     const std::vector<std::string>& history_;
     std::size_t position_, cursor_;
     std::string text_, draft_, pending_, hint_, pasted_;
-    bool pasting_, overflow_;
+    bool pasting_, overflow_, mentions_;
 };
 
 } // namespace pi98

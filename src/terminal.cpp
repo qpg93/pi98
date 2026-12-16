@@ -260,12 +260,17 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
                       const UsageStats& stats, std::string& line)
 {
     if (enabled_) {
-        const std::string title = "-- " + preview_line(model.provider) + " / " + preview_line(model.id) + " ";
+        std::string title = "-- " + preview_line(model.provider) + " / " + preview_line(model.id) + " ";
+        if (access && access->project.git) {
+            const std::string branch = branch_label();
+            if (!branch.empty())
+                title += "| " + branch + " " + access->project.status;
+        }
         const std::string context = stats.status(model.context_window);
         const std::string status = std::string(stream ? "stream" : "buffered") +
             (access ? (access->allow_reads ? " | tools: on | reads: auto" : " | tools: on | reads: ask") : " | tools: off") +
             (context.empty() ? "" : " | " + context) + " | " + workspace_;
-        Editor editor(history_);
+        Editor editor(history_, access && access->project.mentions);
         while (enabled_) {
             Editor::Action result;
             {

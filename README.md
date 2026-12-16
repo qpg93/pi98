@@ -4,7 +4,7 @@ A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines
 
 Pi98 supports streaming chat, local Agent Skills, workspace tools and private local sessions with OpenAI-compatible chat endpoints. It reads Pi's model configuration but does not share Pi's session format or extension runtime.
 
-[Build](#build-on-centos-6-from-one-file) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
+[Build](#build-on-centos-6-from-one-file) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ## Quick start
 
@@ -15,10 +15,11 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98                               # New interactive chat
 ./pi98 -c                            # Continue the latest compatible chat
 ./pi98 --no-session --no-tools       # No saved session or workspace tools
-./pi98 --help                        # All options, grouped by purpose
+./pi98 --no-project                  # Keep tools but skip project integration
+./pi98 -h                            # Same grouped reference as --help
 ```
 
-In chat, type `/help` for commands and editor keys. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
+In chat, type `/help` for commands and editor keys. Both help screens put each description on an indented line below its label and wrap the text for the terminal. To page the CLI reference, use `./pi98 --help | more`. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
 
 ## Build on CentOS 6 from one file
 
@@ -46,7 +47,7 @@ make test
 
 ## Reuse Pi's model configuration
 
-Pi98 reads `models.json` and (if present) `settings.json` from `~/.pi/agent`. Use `--agent-dir DIR` or `PI_CODING_AGENT_DIR` to point at another copy. Pi98 never rewrites those files or loads project-level Pi configuration.
+Pi98 reads `models.json` and (if present) `settings.json` from `~/.pi/agent`. Use `--agent-dir DIR` or `PI_CODING_AGENT_DIR` to point at another copy. Pi98 never rewrites those files. It ignores project-level Pi model and settings files. The optional `.pi/pi98.json` described below cannot select credentials or a destination.
 
 For example, `models.json` can contain:
 
@@ -95,7 +96,7 @@ Interactive chat saves a snapshot after each successful turn or manual compactio
 
 Snapshots live in `<agent-dir>/.pi98-sessions/` (normally `~/.pi/agent/.pi98-sessions/`). Directories are private (`0700`) and files are owner-only (`0600`). A session must match the workspace path and identity, provider, effective endpoint and resolved headers. Changing a credential can therefore hide previous sessions. Continuing creates a separate snapshot on the next save; the original is not overwritten.
 
-**These are plaintext files, not an encrypted vault.** They contain the original prompts, final answers and any compacted summary, which can themselves include sensitive information. Pi98 omits expanded skill instructions, intermediate tool calls and results, and separate thinking fields. Resume resets usage, active skill, input recall and approvals. It does not run commands or undo workspace changes. The next prompt sends the restored text to the selected endpoint. To remove snapshots, close Pi98 and delete the corresponding local JSON files.
+**These are plaintext files, not an encrypted vault.** They contain the original prompts, final answers and any compacted summary, which can themselves include sensitive information. Pi98 omits expanded skill instructions, project context, attached file bodies, intermediate tool calls and results, and separate thinking fields. Answers and summaries can still quote that content. Resume resets usage, active skill, input recall and approvals. It does not run commands or undo workspace changes. The next prompt sends the restored text to the selected endpoint. To remove snapshots, close Pi98 and delete the corresponding local JSON files.
 
 ### Terminal editor
 
@@ -108,7 +109,7 @@ Start `./build/pi98` without a prompt to edit inline. The transcript stays in na
 | Backspace / Delete | Remove the previous / next character |
 | Ctrl-U / Ctrl-K | Erase before / after the cursor |
 | Up / Down | Recall earlier prompts or return to the draft |
-| Tab | Complete a slash command or show matching commands |
+| Tab | Complete a slash command or a workspace `@path` at the end of the draft |
 | Ctrl-C / Ctrl-D | Clear the draft / exit if empty |
 
 Pasting in a terminal with bracketed paste support inserts text, including newlines, without sending it. Press Enter to submit. For terminals without bracketed paste, use Ctrl-J to enter multiple lines or pipe the prompt instead. Drafts are limited to 64 KiB. Pi98 remembers up to 64 inputs in memory only, skipping consecutive duplicates. `/clear`, selecting a model or exiting clears input recall. Approval answers are never added to recall.
@@ -174,6 +175,44 @@ The connection limit covers DNS, TCP, and TLS setup. It defaults to 30 seconds a
 
 On curl exit 28, Pi98 reports the latest phase curl recorded. A longer deadline can help a slow connection, but it cannot fix an unreachable endpoint. Pi98 does not automatically retry or resend requests, including tool results. `--check-config` validates the settings without contacting the gateway.
 
+## Project context and file references
+
+Start Pi98 in the project root. In tool mode, these features use the starting directory only, never a parent. Use `--no-project` to turn off all four features below while keeping ordinary workspace tools. This is **not** a sandbox: tools can still request approved reads and commands. `--no-tools` and default piped use skip project integration. Explicit `--project-skills` is separate.
+
+### Project instructions
+
+If a nonempty `AGENTS.md` exists, Pi98 shows its size and asks whether to include it with your first prompt. Press Enter to send the prompt without it. The approved file is included as untrusted user-level context, not permission to run tools. It stays in the active conversation and may be summarized. Restarting a chat, resuming one or switching provider routes resets this choice. Changes to the file do not silently update a running chat.
+
+### Attach files with `@`
+
+```text
+Explain @src/main.cpp and compare it with @src/editor.cpp
+Review @"design notes.txt"
+```
+
+Start a reference at the beginning of the prompt or after whitespace. Separate it from punctuation with a space. Email addresses remain literal. In the inline editor press Tab at the end of a path prefix to complete it, descend into a directory or see matches. Completion is local and does not contact the model. For command-line use, quote the entire prompt so the shell preserves the inner quotes.
+
+Pi98 lists paths and byte counts before sending. Declining cancels the prompt. `a` grants conversation-wide eligible workspace reads, **not just the named files**. The limit is eight distinct attachments, each a regular UTF-8 file of at most 64 KiB. No hidden paths, traversal, symbolic links, hard links or special files. The same file restrictions and size limit apply to `AGENTS.md`. Use the paginated `read` tool for larger files. Attachments consume context and can increase billing. Resume restores original reference text, not file contents, and does not expand old references again.
+
+### Git status
+
+The editor reads `.git/HEAD` directly to display the branch or detached commit. No Git process runs on startup. Use `/git` to check for changes locally. With approval, Pi98 runs `/usr/bin/git --no-pager status --porcelain` once, with a five-second timeout. Git can run repository helpers; do not approve in untrusted checkouts. `clean` or `changes` is a snapshot, cleared on the next model prompt. No status data is sent to the provider. The optional command requires system Git; the branch label does not. Linked worktrees using a `.git` file and parent repositories are not followed.
+
+### Optional `.pi/pi98.json`
+
+All keys are optional. The three booleans default to `true` in tool mode. The example keeps file references, disables project instructions and Git integration, and caps tool calls per prompt:
+
+```json
+{
+  "agents": false,
+  "mentions": true,
+  "git": false,
+  "maxToolCalls": 16
+}
+```
+
+`maxToolCalls` accepts 1–64. Omit it for no project cap. If `--max-tool-calls` is also set, the lower cap wins. `/tools` shows the effective limit. Unknown keys, invalid values, links and files larger than 8 KiB stop startup in project mode. Correct the file or use `--no-project`. Settings are read once at startup, not by `--check-config` or `--list-skills`.
+
 ## Use Agent Skills
 
 Pi98 can reuse directory-form Pi `SKILL.md` files. Discover skills with `./build/pi98 --list-skills`, or type `/skills` during chat. To invoke a skill in chat, enter `/skill:<name> [request]`. For a one-shot request, pass `--skill PATH` with a skill directory or its `SKILL.md`.
@@ -195,7 +234,7 @@ Start Pi98 in the workspace directory. Terminal chat and terminal one-shot promp
 
 Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. By default, Pi98 keeps working through successive tool batches until the model answers, a request fails or you interrupt it. There is **no cumulative tool-call cap by default**. Long tasks may make many billable requests. Use `--max-tool-calls N` to impose a limit of 1–64 calls per prompt, including denied or unsuccessful calls. A batch that would exceed an explicit cap is rejected before it starts. Each individual model response is limited to 64 calls. The active history is limited to 32 user turns between compactions and a 1 MiB request; tool messages count toward the size but not the turn count.
 
-At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
+At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/new`, `/clear`, a successful resume or model selection, or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
 
 ### Native exploration
 
@@ -228,5 +267,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Thinking display, usage and compaction](docs/2026-12-16T163147Z-context-management-plan.md)
 - [Local sessions](docs/2026-12-16T164548Z-session-plan.md)
 - [Tool loop continuation](docs/2026-12-16T165139Z-tool-budget-continuation-plan.md)
+- [Project awareness and file references](docs/2026-12-16T170518Z-project-awareness-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

@@ -1,4 +1,5 @@
 #include "editor.hpp"
+#include "project.hpp"
 
 #include <stdexcept>
 #include <wchar.h>
@@ -30,8 +31,8 @@ bool printable(const std::string& text)
 
 } // namespace
 
-Editor::Editor(const std::vector<std::string>& history) :
-    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false) {}
+Editor::Editor(const std::vector<std::string>& history, bool mentions) :
+    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions) {}
 
 void Editor::clear()
 {
@@ -89,7 +90,19 @@ void Editor::recall(int direction)
 void Editor::complete()
 {
     static const char* const commands[] = {"/help", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
-                                           "/thinking", "/usage", "/compact", "/new", "/resume"};
+                                           "/thinking", "/usage", "/compact", "/new", "/resume", "/git"};
+    if (mentions_ && cursor_ == text_.size()) {
+        std::string draft = text_;
+        if (complete_reference(draft, hint_)) {
+            if (printable(draft)) {
+                text_ = draft;
+                cursor_ = text_.size();
+            } else {
+                hint_ = "Cannot insert non-printable path";
+            }
+            return;
+        }
+    }
     if (text_.empty() || text_[0] != '/' || cursor_ != text_.size()) {
         insert("    ");
         return;

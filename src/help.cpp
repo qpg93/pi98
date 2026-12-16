@@ -73,10 +73,12 @@ void print_help()
     h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
     h.item("--no-tools", "Use text-only chat, even in a terminal.");
     h.item("--max-tool-calls N", "Limit calls per prompt to N (1-64). No cumulative cap by default. Long tasks may make many paid requests.");
+    h.item("--no-project", "Skip .pi/pi98.json, AGENTS.md, @file references and Git status. These features normally run in tool mode only. Project skills are separate.");
+    std::cout << '\n';
     h.paragraph("Review changes and commands before approval. Bash is not sandboxed.", 2);
     h.section("Skills");
     h.item("--list-skills", "List discovered skills locally, without a model request.");
-    h.item("--skill PATH", "Send a skill directory's SKILL.md or a specified SKILL.md with a single prompt.");
+    h.item("--skill PATH", "Send skill instructions with one prompt. PATH can be a skill directory or a SKILL.md file.");
     h.item("--auto-skills", "Offer skill selection to the model. Requires tools.");
     h.item("--project-skills", "Include skills from .pi/skills and .agents/skills in this workspace.");
     h.section("Other options");
@@ -86,8 +88,8 @@ void print_help()
     h.section("Examples");
     std::cout << "  pi98 --check-config\n"
               << "  pi98 -c\n"
-              << "  pi98 --no-tools --usage \"Explain a Makefile target.\"\n"
-              << "  printf 'Summarize this log.' | pi98\n";
+              << "  pi98 --no-tools \"Explain make test.\"\n"
+              << "  printf 'What is POSIX?' | pi98\n";
 }
 
 void Terminal::help() const
@@ -96,12 +98,15 @@ void Terminal::help() const
     h.section("Conversation");
     h.item("/new, /clear", "Start fresh. Saved sessions remain on disk.");
     h.item("/resume [id]", "List recent sessions or load one by ID without contacting the model.");
-    h.item("/model [provider] [id]", "List models or select one. A change of destination clears the conversation.");
+    h.item("/model [provider] [id]", "List models or select one. Changing the provider, endpoint or headers clears the conversation.");
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/usage", "Show last-request and cumulative token counts.");
     h.item("/compact", "Summarize older turns with the current model (one extra request).");
     h.item("/compact on|off", "Enable or disable automatic summaries.");
-    h.section("Tools and skills");
+    h.section("Workspace and skills");
+    h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
+    h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
+    h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
     h.item("/tools", "Show available tools, read permissions and the optional call limit.");
     h.item("/skills", "List discovered skills locally.");
     h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");
