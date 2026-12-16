@@ -16,6 +16,7 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98 -c                            # Continue the latest compatible chat
 ./pi98 --context-window 128000        # Example: set a known input + output window
 ./pi98 --no-session --no-tools       # No saved session or workspace tools
+./pi98 --read-only                   # Lock out workspace mutations and commands
 ./pi98 --no-project                  # Keep tools but skip project integration
 ./pi98 -h                            # Same grouped reference as --help
 ```
@@ -260,6 +261,21 @@ Type `/tools` in chat to see available tools, read permission and the call budge
 
 At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/new`, `/clear`, a successful resume or model selection, or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
 
+### Permission modes
+
+Normal mode asks for each change and each shell execution. `--read-only` enables terminal tools and locks out `write`, `edit`, `bash` and `/git` for the whole process. Pi98 both omits blocked tools from the request and refuses them if the model calls them anyway. This restricts **workspace actions**, not network access or session storage. File reads can still send sensitive information to the provider. Combine `--read-only --no-session --no-project` when appropriate.
+
+| Chat command | Effect |
+| --- | --- |
+| `/permissions` | Inspect mode, grants and locked policies locally. |
+| `/permissions read-only` | Revoke grants and block changes and commands. |
+| `/permissions normal` | Revoke grants and restore per-action review unless locked by the CLI. |
+| `/permissions allow-reads` | Ask once to enable the same conversation grant as `a`. |
+| `/permissions trust pwd` | Confirm a single native lookup for this conversation. |
+| `/permissions reset` | Revoke grants without changing the mode or clearing history. |
+
+Only exact `pwd`, `date -u` and `uname -s` requests with no other arguments are eligible for individual trust in normal mode. They return the workspace path, UTC timestamp or OS name using native functions. No shell is started. Whitespace changes, pipelines, additional options, redirects and compound commands never inherit the grant. Every actual Bash invocation still needs approval. Grants are not restored from snapshots, settings or project files. Mode restrictions survive a new conversation; grants do not. Revoking access does not remove previous results from history.
+
 ### Native exploration
 
 These tools work without a shell or external search programs. `path` defaults to `.` and stays relative to the starting workspace. Hidden entries, symlinks, hard-linked files and special files are excluded. They do not consult `.gitignore`.
@@ -294,5 +310,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Project awareness and file references](docs/2026-12-16T170518Z-project-awareness-plan.md)
 - [Live context and task control](docs/2026-12-16T171813Z-live-tasks-plan.md)
 - [Terminal rendering and task feedback](docs/2026-12-16T173726Z-terminal-rendering-plan.md)
+- [Permission modes and trusted lookups](docs/2026-12-16T174207Z-permission-modes-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

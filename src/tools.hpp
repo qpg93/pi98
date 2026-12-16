@@ -9,7 +9,10 @@
 namespace pi98 {
 
 struct ToolAccess {
-    ToolAccess() : allow_reads(false), color(false), limit(0) {}
+    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), limit(0) {}
+    void revoke();
+    bool read_only, locked;
+    std::set<std::string> trusted;
     bool allow_reads;
     bool color;
     unsigned int limit;
@@ -31,6 +34,8 @@ struct ToolActivity {
 std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                      const Skills* automatic, Skill* active, bool stream, TextSink& output, UsageStats* stats);
 void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& active);
+void permission_command(ToolAccess* access, const std::string& line);
+std::string native_lookup(const std::string& name, ToolActivity& activity);
 std::string relative_path(std::string path);
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);

@@ -399,6 +399,8 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
             if (!branch.empty())
                 title += "| " + branch + " " + access->project.status;
         }
+        if (access && access->read_only)
+            title = "-- READ ONLY " + title.substr(3);
         const std::string context = stats.status(model.context_window);
         const std::string price = stats.price(model);
         const std::string status = (context.empty() ? "" : context + " | ") +

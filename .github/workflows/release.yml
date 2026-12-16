@@ -47,6 +47,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_project.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_live.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_render.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_permissions.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -81,6 +82,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Permissions:** `--read-only` locks out edits, writes, Bash and `/git`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
+
           **Terminal feedback:** Color chat now highlights Markdown and fenced code as it arrives. Use `/render off` or `--no-render` to disable highlighting. `/details` shows up to eight local tool previews; `/details clear` forgets them. Model `cost.input` and `cost.output` rates enable cost estimates when complete usage is available.
 
           **Live tasks:** Chat monitors token usage and auto-compacts at 80% even during tool loops. `~` denotes an estimate. Use `--context-window N` to override the model window or the 65536-token local fallback. Set `maxTokens` or `--max-tokens N` separately to cap each output. Summaries cost an extra request. While waiting in the inline editor, type a correction and Enter, `/queue TEXT` to follow up, or `/pause` to suspend. `/continue` sends a new request. Ctrl-C cancels.

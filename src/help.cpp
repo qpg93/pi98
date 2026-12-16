@@ -74,6 +74,7 @@ void print_help()
     h.item("--usage", "Print reported token counts and context usage on stderr.");
     h.section("Workspace tools");
     h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
+    h.item("--read-only", "Enable terminal tools but block edits, writes, Bash and /git for this run. Reads still require permission. Sessions are separate.");
     h.item("--no-tools", "Use text-only chat, even in a terminal.");
     h.item("--max-tool-calls N", "Limit calls per prompt to N (1-64). No cumulative cap by default. Long tasks may make many paid requests.");
     h.item("--no-project", "Skip .pi/pi98.json, AGENTS.md, @file references and Git status. These features normally run in tool mode only. Project skills are separate.");
@@ -115,6 +116,13 @@ void Terminal::help() const
         h.item("Alt-Enter or /queue TEXT", "Queue a follow-up to run after the task completes.");
         h.item("Esc or /pause", "Pause an active model request. Ctrl-C cancels instead.");
     }
+    h.section("Permissions");
+    h.item("/permissions", "Show the current mode, read grant and trusted lookups.");
+    h.item("/permissions read-only", "Block changes, Bash and /git. Changing modes revokes all grants.");
+    h.item("/permissions normal", "Restore per-action approval unless locked by --read-only.");
+    h.item("/permissions allow-reads", "Confirm automatic eligible workspace reads for this conversation.");
+    h.item("/permissions trust LOOKUP", "Confirm one exact native lookup: pwd, date -u or uname -s. No shell runs.");
+    h.item("/permissions reset", "Revoke all grants without changing the mode.");
     h.section("Workspace and skills");
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");

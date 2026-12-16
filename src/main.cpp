@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.9.0"
+#define PI98_VERSION "0.10.0"
 #endif
 
 namespace {
@@ -171,9 +171,10 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
     ui.clear_history();
     if (access)
         access->details.clear();
-    if (access && access->allow_reads) {
-        access->allow_reads = false;
-        std::cerr << "pi98: workspace read permission reset\n";
+    if (access) {
+        if (access->allow_reads)
+            std::cerr << "pi98: workspace read permission reset\n";
+        access->revoke();
     }
     if (!same_route) {
         if (access)
@@ -214,6 +215,14 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             std::cout << "Queued: " << pi98::preview_line(line) << '\n';
         } else if (!ui.prompt(model, options.stream, access, conversation.stats, line)) {
             break;
+        }
+        if (line == "/permissions" || line.compare(0, 13, "/permissions ") == 0) {
+            try {
+                pi98::permission_command(access, line);
+            } catch (const std::runtime_error& error) {
+                ui.error(error.what());
+            }
+            continue;
         }
         if (line == "/details" || line == "/details clear") {
             if (access && line == "/details clear")
@@ -271,6 +280,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         }
         if (line == "/git") {
             try {
+                if (access && access->read_only)
+                    throw std::runtime_error("Git command blocked by read-only mode");
                 if (!access || !access->project.git)
                     throw std::runtime_error("Project Git status disabled");
                 access->project.status.clear();
@@ -300,7 +311,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 ui.clear_history();
                 active = pi98::Skill();
                 if (access) {
-                    access->allow_reads = false;
+                    access->revoke();
                     access->project.reset();
                     access->details.clear();
                 }
@@ -314,7 +325,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             sessions.detach();
             ui.clear_history();
             if (access) {
-                access->allow_reads = false;
+                access->revoke();
                 access->project.reset();
                 access->details.clear();
             }
@@ -493,6 +504,9 @@ int main(int argc, char* argv[])
                 std::cerr << "pi98: --max-tool-calls requires an integer from 1 to 64\n";
                 return 2;
             }
+        } else if (!positional && arg == "--read-only") {
+            permissions.locked = permissions.read_only = true;
+            force_tools = true;
         } else if (!positional && arg == "--tools") {
             force_tools = true;
         } else if (!positional && arg == "--no-tools") {
@@ -569,7 +583,8 @@ int main(int argc, char* argv[])
         if (access && project)
             access->project.configure(access->limit);
         if (tools)
-            std::cerr << "pi98: workspace tools enabled for " << model_label(selected.provider, selected.id)
+            std::cerr << (permissions.read_only ? "pi98: read-only workspace tools enabled for " :
+                          "pi98: workspace tools enabled for ") << model_label(selected.provider, selected.id)
                       << " (use --no-tools for text only)\n";
         const pi98::Skills skills = auto_skills ? pi98::discover_skills(dir, project_skills) : pi98::Skills();
         const pi98::Skills* automatic = auto_skills ? &skills : 0;
