@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.3.0"
+#define PI98_VERSION "0.4.0"
 #endif
 
 namespace {
@@ -28,6 +28,7 @@ void print_help()
               << "Text replies stream by default; use --no-stream for buffered replies.\n"
               << "Workspace tools default on in a terminal; --no-tools disables them.\n"
               << "--tools requires terminal input and stderr. --auto-skills offers skills in tool mode.\n"
+              << "--max-tool-calls N sets the per-turn tool budget (1-64, default 8). See /tools in chat.\n"
               << "Use --project-skills to discover skills in the starting workspace.\n";
 }
 
@@ -187,6 +188,10 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             ui.help();
             continue;
         }
+        if (line == "/tools") {
+            pi98::show_tools(access, automatic, active);
+            continue;
+        }
         if (line == "/quit")
             break;
         if (line == "/clear") {
@@ -214,7 +219,12 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 pi98::list_skills(pi98::discover_skills(dir, project_skills));
                 continue;
             }
-            if (history.size() >= 64)
+            std::size_t turns = 0;
+            for (picojson::array::const_iterator it = history.begin(); it != history.end(); ++it) {
+                if (it->get("role").get<std::string>() == "user")
+                    ++turns;
+            }
+            if (turns >= 32)
                 throw std::runtime_error("Conversation limit reached; use /clear");
             if (line.compare(0, 7, "/skill:") == 0) {
                 const std::size_t space = line.find_first_of(" \t", 7);
@@ -224,6 +234,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 line = use_skill(active, space == std::string::npos ? "" : line.substr(space + 1));
             }
             history.push_back(message("user", line));
+            if (access)
+                access->color = ui.color();
             answer(model, history, stream, access, automatic, active, &ui);
         } catch (const std::runtime_error& error) {
             if (access && history.size() > before + 1)
@@ -248,6 +260,7 @@ int main(int argc, char* argv[])
         return 0;
     }
     std::string dir, provider, model, prompt, skill_path;
+    pi98::ToolAccess permissions;
     bool check = false;
     bool plain = false;
     bool show_skills = false;
@@ -271,6 +284,14 @@ int main(int argc, char* argv[])
             show_skills = true;
         } else if (!positional && arg == "--project-skills") {
             project_skills = true;
+        } else if (!positional && arg == "--max-tool-calls") {
+            const std::string number = i + 1 < argc ? argv[++i] : "";
+            std::istringstream input(number);
+            if (number.find_first_not_of("0123456789") != std::string::npos || !(input >> permissions.limit) ||
+                permissions.limit < 1 || permissions.limit > pi98::max_tool_calls) {
+                std::cerr << "pi98: --max-tool-calls requires an integer from 1 to 64\n";
+                return 2;
+            }
         } else if (!positional && arg == "--tools") {
             force_tools = true;
         } else if (!positional && arg == "--no-tools") {
@@ -335,7 +356,6 @@ int main(int argc, char* argv[])
         }
         if (tools && (!terminal || !isatty(STDERR_FILENO)))
             throw std::runtime_error("--tools requires terminal input and stderr for approvals");
-        pi98::ToolAccess permissions;
         pi98::ToolAccess* access = tools ? &permissions : 0;
         if (tools)
             std::cerr << "pi98: workspace tools enabled for " << model_label(selected.provider, selected.id)

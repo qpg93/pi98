@@ -24,7 +24,7 @@ struct ModelChoice {
     std::string id;
 };
 
-const unsigned int tool_call_limit = 8;
+const unsigned int max_tool_calls = 64;
 
 class TextSink {
 public:

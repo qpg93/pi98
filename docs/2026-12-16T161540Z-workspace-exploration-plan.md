@@ -1,6 +1,6 @@
 # Workspace exploration and tool feedback (v0.4.0)
 
-**Status:** Planned for implementation.
+**Status:** Implemented for v0.4.0. The source bundle passed the native search, tool permission, terminal, streaming and model switching fixtures on CentOS 7.7 (GCC 4.8.5, curl 7.29.0). A live DeepSeek request through a temporary SOCKS tunnel used `ls`, `find` and `grep` with one read grant and returned the expected synthetic marker. CentOS 6 verification is pending.
 
 ## User experience
 

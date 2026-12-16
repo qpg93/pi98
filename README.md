@@ -145,18 +145,33 @@ For model-driven skill selection, opt in with `--auto-skills` in tool mode. The 
 
 ## Workspace tools
 
-Start Pi98 in the workspace directory. Terminal chat and terminal one-shot prompts offer `read`, `write`, `edit` and `bash` by default. The endpoint must support OpenAI-style function calling. `--no-tools` disables tools independently of `--no-stream`. Pipes and redirects default to text only. Explicit `--tools` requires terminal input and stderr for approvals.
+Start Pi98 in the workspace directory. Terminal chat and terminal one-shot prompts offer `ls`, `find`, `grep`, `read`, `write`, `edit` and `bash` by default. The endpoint must support OpenAI-style function calling. `--no-tools` disables tools independently of `--no-stream`. Pipes and redirects default to text only. Explicit `--tools` requires terminal input and stderr for approvals.
 
 ```sh
-./build/pi98 "Read the Makefile and explain the build."
+./build/pi98 "Find the C++ sources and locate the main function."
+./build/pi98 --max-tool-calls 16
 ./build/pi98 --auto-skills
 ./build/pi98 --no-tools
 ```
 
-At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, `a` allows **all eligible non-hidden workspace files** to be read and sent to the model for this conversation. This can include sensitive files. Each automatic read still shows the path and requested range. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
+Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. Set `--max-tool-calls N` to allow 1–64 calls per user turn (default 8). The limit covers all batches, including denied or unsuccessful calls. A batch that would exceed the remaining budget is rejected before it starts. The conversation is limited to 32 user turns and a 1 MiB request; tool messages count toward the size but not the turn count.
+
+At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
+
+### Native exploration
+
+These tools work without a shell or external search programs. `path` defaults to `.` and stays relative to the starting workspace. Hidden entries, symlinks, hard-linked files and special files are excluded. They do not consult `.gitignore`.
+
+- `ls(path)` lists immediate entries, with `/` after directory names.
+- `find(pattern, path)` recursively matches file basenames. `*` matches zero or more characters and `?` matches one. For example, use `pattern: "*.cpp"` and `path: "src"`.
+- `grep(pattern, path)` searches a file or directory recursively for **case-sensitive literal text**, not a regular expression. Results include the relative path, one-based line number and matching line.
+
+Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns at most 200 rows by default (`limit`: 1–500) and 32 KiB of result rows. Traversal visits at most 10,000 entries and descends up to 16 directory levels. `grep` scans up to 16 MiB per call, skipping non-text files and files over 1 MiB. If results are incomplete, narrow the scope or use paginated `read`.
+
+### File and command tools
 
 - `read` sends an approved page of a UTF-8 workspace file to the model. Use an optional one-based `offset` and a `limit` in lines. Each page is capped at 2,000 lines or 50 KiB, whichever comes first, and reports the next offset when there is more to read. No single request sends a partial line.
-- `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both preview the changed bytes before writing and keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.
+- `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both show the affected lines before writing, with red deletions and green additions in the color editor. Small changes on very long lines fall back to an exact byte preview. Changes that cannot be shown in a 16 KiB preview are refused. Both keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.
 - `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
 
 ## Development plans

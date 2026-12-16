@@ -157,7 +157,7 @@ void EventStream::append_calls(const picojson::array& calls)
         if (!it->is<picojson::object>() || !it->get("index").is<double>())
             throw std::runtime_error("Missing streamed tool index");
         const double index = it->get("index").get<double>();
-        if (!(index >= 0 && index < tool_call_limit && index == static_cast<unsigned int>(index)))
+        if (!(index >= 0 && index < max_tool_calls && index == static_cast<unsigned int>(index)))
             throw std::runtime_error("Invalid streamed tool index");
         const std::size_t slot = static_cast<std::size_t>(index);
         if (calls_.size() <= slot)

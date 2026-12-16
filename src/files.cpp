@@ -1,6 +1,7 @@
 #include "tools.hpp"
 #include "local.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <sstream>
@@ -9,12 +10,13 @@
 #include <unistd.h>
 
 namespace pi98 {
-namespace {
 
 std::string relative_path(std::string path)
 {
-    while (path.compare(0, 2, "./") == 0)
-        path.erase(0, 2);
+    std::size_t prefix = 0;
+    while (path.compare(prefix, 2, "./") == 0)
+        prefix += 2;
+    path.erase(0, prefix);
     if (path.empty() || path.size() > 1024 || path[0] == '/')
         throw std::runtime_error("Expected a path relative to the selected directory");
     validate_text(path, 1024);
@@ -35,6 +37,8 @@ std::string relative_path(std::string path)
         start = slash + 1;
     }
 }
+
+namespace {
 
 class Target {
 public:
@@ -116,22 +120,60 @@ private:
     Fd fd_;
 };
 
-std::string changes(const std::string& old_text, const std::string& new_text)
+void diff_lines(std::string& output, const std::string& text, bool added, bool color)
+{
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = text.find('\n', at);
+        if (color)
+            output += added ? "\033[32m" : "\033[31m";
+        output += added ? "+ " : "- ";
+        output += preview_line(text.substr(at, end - at));
+        if (color)
+            output += "\033[0m";
+        output += '\n';
+        if (end == std::string::npos) {
+            output += "\\ No newline at end of file\n";
+            break;
+        }
+        at = end + 1;
+    }
+}
+
+std::string changes(const std::string& old_text, const std::string& new_text, bool color)
 {
     std::size_t prefix = 0;
     while (prefix < old_text.size() && prefix < new_text.size() && old_text[prefix] == new_text[prefix])
         ++prefix;
+    const std::size_t byte_start = prefix;
     std::size_t suffix = 0;
     while (suffix < old_text.size() - prefix && suffix < new_text.size() - prefix &&
            old_text[old_text.size() - suffix - 1] == new_text[new_text.size() - suffix - 1])
         ++suffix;
-    std::ostringstream offset;
-    offset << "Change at byte offset " << prefix << " (end markers are not part of the file):\n";
-    const std::string before = preview_text(old_text.substr(prefix, old_text.size() - prefix - suffix));
-    const std::string after = preview_text(new_text.substr(prefix, new_text.size() - prefix - suffix));
-    if (before.size() + after.size() > 16UL * 1024UL)
-        throw std::runtime_error("Change is too large to show in an approval preview");
-    return offset.str() + "--- removed bytes ---\n" + before + "\n--- added bytes ---\n" + after + "\n--- end preview ---";
+    const std::size_t byte_end = suffix;
+    // Only suppress whole unchanged lines, including their terminators.
+    while (prefix && old_text[prefix - 1] != '\n')
+        --prefix;
+    while (suffix && ((old_text.size() > suffix && old_text[old_text.size() - suffix - 1] != '\n') ||
+                      (new_text.size() > suffix && new_text[new_text.size() - suffix - 1] != '\n')))
+        --suffix;
+    std::ostringstream header;
+    header << "@@ line " << 1 + std::count(old_text.begin(), old_text.begin() + prefix, '\n')
+           << " (byte offset " << prefix << ") @@\n";
+    std::string diff;
+    diff_lines(diff, old_text.substr(prefix, old_text.size() - prefix - suffix), false, color);
+    diff_lines(diff, new_text.substr(prefix, new_text.size() - prefix - suffix), true, color);
+    if (diff.size() > 16UL * 1024UL) {
+        // Preserve small edits within very long lines without hiding changed bytes.
+        const std::string before = preview_text(old_text.substr(byte_start, old_text.size() - byte_start - byte_end));
+        const std::string after = preview_text(new_text.substr(byte_start, new_text.size() - byte_start - byte_end));
+        if (before.size() + after.size() > 16UL * 1024UL)
+            throw std::runtime_error("Change is too large to show in an approval preview");
+        std::ostringstream exact;
+        exact << "Change at byte offset " << byte_start << ":\n--- removed bytes ---\n" << before
+              << "\n--- added bytes ---\n" << after << "\n--- end preview ---";
+        return exact.str();
+    }
+    return header.str() + diff + "--- end preview ---";
 }
 
 std::size_t range_argument(const picojson::object& args, const char* key, std::size_t fallback)
@@ -173,9 +215,10 @@ std::string argument(const picojson::object& args, const char* key)
     return found->second.get<std::string>();
 }
 
-std::string workspace_tool(const std::string& name, const picojson::object& args, ToolAccess& access)
+std::string workspace_tool(const std::string& name, const picojson::object& args, ToolActivity& activity)
 {
     const Target target(argument(args, "path"));
+    activity.subject = target.path();
     struct stat original;
     const bool exists = target.metadata(original);
     const std::string shown_path = preview_text(target.path());
@@ -194,7 +237,7 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         notice << "Read and send up to " << limit << " lines from " << shown_path << " starting at line " << offset
                << " (50 KiB maximum) to the model.";
         const bool hidden = target.path()[0] == '.' || target.path().find("/.") != std::string::npos;
-        if (!approve(notice.str(), hidden ? 0 : &access.allow_reads))
+        if (!activity.confirm(notice.str(), !hidden))
             return "Denied by user; no file contents were sent.";
         return read_text_page(file.get(), offset, limit);
     }
@@ -216,23 +259,27 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         new_text.replace(at, old_match.size(), new_match);
     }
     validate_text(new_text, text_limit);
-    if (exists && old_text == new_text)
-        return "No change needed.";
-    if (!approve((exists ? "Update " : "Create ") + shown_path + "\n" + changes(old_text, new_text)))
+    if (exists && old_text == new_text) {
+        activity.summary = "No change needed.";
+        return activity.summary;
+    }
+    if (!activity.confirm((exists ? "Update " : "Create ") + shown_path + "\n" + changes(old_text, new_text, activity.access.color)))
         return "Denied by user; no file was written.";
     save_change(target, original, exists, old_text, new_text);
+    activity.summary = exists ? "updated" : "created";
     return "File saved: " + target.path();
 }
 
-std::string skill_file(const Skill& active, const std::string& input)
+std::string skill_file(const Skill& active, const std::string& input, ToolActivity& activity)
 {
     const std::string relative = relative_path(input);
+    activity.subject = relative;
     const std::string root = active.path.substr(0, active.path.find_last_of('/') + 1);
     Fd fd(open_local(root + relative, O_RDONLY | O_NONBLOCK));
     struct stat info;
     if (fd.get() < 0 || fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1)
         throw std::runtime_error("Expected a regular skill resource without symlinks or hard links");
-    if (!approve("Read and send skill " + active.name + " resource " + preview_text(relative) + " to the model."))
+    if (!activity.confirm("Read and send skill " + active.name + " resource " + preview_text(relative) + " to the model."))
         return "Denied by user; no skill resource was sent.";
     return read_text(fd.get(), text_limit, true);
 }

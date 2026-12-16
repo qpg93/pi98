@@ -7,15 +7,31 @@
 namespace pi98 {
 
 struct ToolAccess {
-    ToolAccess() : allow_reads(false) {}
+    ToolAccess() : allow_reads(false), color(false), limit(8) {}
     bool allow_reads;
+    bool color;
+    unsigned int limit;
+};
+
+struct ToolActivity {
+    ToolActivity(ToolAccess& settings, const std::string& tool);
+    bool confirm(const std::string& preview, bool workspace_read = false);
+    void report(std::size_t result_bytes) const;
+    ToolAccess& access;
+    std::string label;
+    double started;
+    bool denied, failed;
+    std::string subject, summary;
 };
 
 std::string run_turn(const Model& model, picojson::array& history, ToolAccess* access,
                      const Skills* automatic, Skill* active, TextSink* stream);
-std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolAccess& access);
-std::string skill_file(const Skill& active, const std::string& path);
-std::string shell_tool(const std::string& command, unsigned int timeout);
+void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& active);
+std::string relative_path(std::string path);
+std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
+std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
+std::string skill_file(const Skill& active, const std::string& path, ToolActivity& activity);
+std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity);
 std::string argument(const picojson::object& args, const char* key);
 
 }

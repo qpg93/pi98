@@ -7,7 +7,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 namespace pi98 {
@@ -53,14 +52,6 @@ private:
 };
 
 const int SignalScope::signals_[] = {SIGINT, SIGTERM, SIGHUP};
-
-double clock_seconds()
-{
-    struct timespec stamp;
-    if (clock_gettime(CLOCK_MONOTONIC, &stamp) != 0)
-        throw std::runtime_error("Cannot read the monotonic clock");
-    return stamp.tv_sec + stamp.tv_nsec / 1000000000.0;
-}
 
 void start_bash(int out, const std::string& command)
 {
@@ -119,7 +110,7 @@ private:
 
 } // namespace
 
-std::string shell_tool(const std::string& command, unsigned int timeout)
+std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity)
 {
     if (command.empty() || command.size() > 4096)
         throw std::runtime_error("Expected a nonempty command of at most 4096 bytes");
@@ -128,7 +119,7 @@ std::string shell_tool(const std::string& command, unsigned int timeout)
     notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
            << "and send its captured output to the model?\n--- command ---\n"
            << preview_text(command) << "\n--- end command ---";
-    if (!approve(notice.str()))
+    if (!activity.confirm(notice.str()))
         return "Denied by user; command did not run.";
     const SignalScope signals;
     const double deadline = clock_seconds() + timeout;
@@ -138,8 +129,11 @@ std::string shell_tool(const std::string& command, unsigned int timeout)
     Fd source(ends[0]), sink(ends[1]);
     if (fcntl(source.get(), F_SETFL, O_NONBLOCK) != 0)
         throw std::runtime_error("Could not configure the output pipe");
-    if (interruption)
-        return "Command interrupted before launch.";
+    if (interruption) {
+        activity.failed = true;
+        activity.summary = "Command interrupted before launch.";
+        return activity.summary;
+    }
     const pid_t pid = fork();
     if (pid == 0) {
         source.reset(-1);
@@ -217,6 +211,8 @@ std::string shell_tool(const std::string& command, unsigned int timeout)
         summary << "Exit status: " << WEXITSTATUS(status);
     else if (WIFSIGNALED(status))
         summary << "Command terminated by signal " << WTERMSIG(status);
+    activity.failed = interruption || timed_out || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+    activity.summary = summary.str() + (truncated ? " (output truncated)" : "");
     summary << "\n" << preview_text(captured);
     if (truncated)
         summary << "\n[Output truncated after 32 KiB of command output.]";

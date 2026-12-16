@@ -1,7 +1,10 @@
 #include "tools.hpp"
 #include "local.hpp"
 
+#include <iomanip>
+#include <iostream>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace pi98 {
@@ -63,6 +66,19 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     read_options["limit"] = integer_property("Maximum requested lines (default and effective maximum: 2000)", read_range_max);
     tools.push_back(schema("read", "Read a page of a UTF-8 workspace file by relative path. Returns up to 2000 lines or 50 KiB. Follow the reported offset to continue. The client handles read permissions.",
                            "path", 0, 0, read_options));
+    object search_options, path;
+    path["type"] = value("string");
+    path["description"] = value("Workspace-relative directory (default: .). Hidden entries and links are excluded.");
+    search_options["path"] = value(path);
+    search_options["limit"] = integer_property("Maximum results (default: 200, maximum: 500)", 500);
+    tools.push_back(schema("ls", "List a workspace directory, marking subdirectories with /. Prefer this to shell listing.",
+                           0, 0, 0, search_options));
+    tools.push_back(schema("find", "Recursively find files by basename glob (* and ? only). Use path to select a directory.",
+                           "pattern", 0, 0, search_options));
+    path["description"] = value("Workspace-relative file or directory (default: .). Hidden entries and links are excluded.");
+    search_options["path"] = value(path);
+    tools.push_back(schema("grep", "Search UTF-8 files recursively for a case-sensitive literal, not a regex. Returns path:line:text.",
+                           "pattern", 0, 0, search_options));
     tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
     tools.push_back(schema("edit", "Replace exactly one occurrence of oldText with newText in a UTF-8 workspace file. Requires user approval.",
                            "path", "oldText", "newText"));
@@ -103,12 +119,14 @@ unsigned int timeout_argument(const object& args)
 }
 
 std::string invoke(const std::string& name, const object& args, const Skills* automatic,
-                   const std::set<std::string>& offered, Skill* active, ToolAccess& access)
+                   const std::set<std::string>& offered, Skill* active, ToolActivity& activity)
 {
     if (name == "read" || name == "write" || name == "edit")
-        return workspace_tool(name, args, access);
+        return workspace_tool(name, args, activity);
+    if (name == "ls" || name == "find" || name == "grep")
+        return search_tool(name, args, activity);
     if (name == "bash")
-        return shell_tool(argument(args, "command"), timeout_argument(args));
+        return shell_tool(argument(args, "command"), timeout_argument(args), activity);
     if (name == "load_skill" && automatic && active) {
         const std::string selected = argument(args, "name");
         if (!offered.count(selected))
@@ -116,13 +134,14 @@ std::string invoke(const std::string& name, const object& args, const Skills* au
         const Skill skill = load_named_skill(*automatic, selected);
         if (skill.manual_only)
             throw std::runtime_error("Skill requires manual invocation");
-        if (!approve("Send the instructions for skill " + selected + " from " + preview_line(skill.path) + " to the model."))
+        activity.subject = selected;
+        if (!activity.confirm("Send the instructions for skill " + selected + " from " + preview_line(skill.path) + " to the model."))
             return "Denied by user; no skill instructions were sent.";
         *active = skill;
         return skill.instructions;
     }
     if (name == "read_skill" && active && !active->name.empty())
-        return skill_file(*active, argument(args, "path"));
+        return skill_file(*active, argument(args, "path"), activity);
     throw std::runtime_error("Tool unavailable in this turn");
 }
 
@@ -152,6 +171,53 @@ Call decode(const value& call, std::set<std::string>& used)
 
 } // namespace
 
+ToolActivity::ToolActivity(ToolAccess& settings, const std::string& tool) :
+    access(settings), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
+
+bool ToolActivity::confirm(const std::string& preview, bool workspace_read)
+{
+    const double before = clock_seconds();
+    denied = !approve(preview, workspace_read ? &access.allow_reads : 0);
+    started += clock_seconds() - before; // Exclude time spent waiting for the user.
+    if (!denied && (label == "bash" || label == "find" || label == "grep"))
+        std::cerr << "[running] " << label << '\n';
+    return !denied;
+}
+
+void ToolActivity::report(std::size_t result_bytes) const
+{
+    std::ostringstream out;
+    if (access.color)
+        out << (failed ? "\033[31m" : denied ? "\033[33m" : "\033[32m");
+    out << (failed ? "[failed] " : denied ? "[denied] " : "[ok] ");
+    if (access.color)
+        out << "\033[0m";
+    out << label;
+    if (!subject.empty())
+        out << ' ' << preview_line(subject);
+    if (!summary.empty())
+        out << " | " << preview_line(summary);
+    else if (!denied)
+        out << " | " << result_bytes << " bytes";
+    out << " | " << std::fixed << std::setprecision(3) << clock_seconds() - started << "s\n";
+    std::cerr << out.str();
+}
+
+void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& active)
+{
+    if (!access) {
+        std::cout << "Workspace tools: off\n";
+        return;
+    }
+    std::set<std::string> offered;
+    const array tools = advertise(automatic, offered, !active.name.empty());
+    std::cout << "Workspace tools:";
+    for (array::const_iterator it = tools.begin(); it != tools.end(); ++it)
+        std::cout << ' ' << it->get("function").get("name").get<std::string>();
+    std::cout << "\nNon-hidden workspace reads and searches: " << (access->allow_reads ? "auto" : "ask")
+              << "\nChanges, commands and skill access: ask\nTool call limit per turn: " << access->limit << '\n';
+}
+
 std::string run_turn(const Model& model, array& history, ToolAccess* access,
                      const Skills* automatic, Skill* active, TextSink* stream)
 {
@@ -180,7 +246,7 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
         if (!access)
             throw std::runtime_error("The model requested tools, but tools are disabled");
         const array& batch = proposed.get<array>();
-        if (batch.size() > tool_call_limit - count)
+        if (batch.size() > access->limit - count)
             throw std::runtime_error("Tool call limit exceeded for this turn");
         count += batch.size();
         std::vector<Call> decoded;
@@ -204,16 +270,20 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
             object result;
             result["role"] = value("tool");
             result["tool_call_id"] = value(call.id);
+            ToolActivity activity(*access, call.name);
             try {
                 if (call.args.size() > 6 * text_limit + 4096)
                     throw std::runtime_error("Tool arguments exceed the size limit");
                 const value args = parse_json(call.args, "tool arguments");
                 if (!args.is<object>())
                     throw std::runtime_error("Tool arguments must be a JSON object");
-                result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active, *access));
+                result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active, activity));
             } catch (const std::runtime_error& err) {
+                activity.failed = true;
+                activity.summary = err.what();
                 result["content"] = value(std::string("Error: ") + err.what());
             }
+            activity.report(result["content"].get<std::string>().size());
             history.push_back(value(result));
         }
     }

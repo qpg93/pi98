@@ -9,6 +9,7 @@ class Terminal {
 public:
     explicit Terminal(bool plain);
     bool enabled() const { return enabled_; }
+    bool color() const { return color_; }
     bool prompt(const Model& model, bool stream, const ToolAccess* access, std::string& line);
     void clear_history() { history_.clear(); }
     void welcome(const std::string& version) const;

@@ -72,6 +72,8 @@ def main():
         'shell': [call('bash', command='printf "%s\\n" "${FIXTURE_SECRET-unset}"; printf stderr >&2; exit 4'),
                   call('bash', command='touch refused-command'), call('bash', command='sleep 8', timeout=1)],
         'stale': [call('edit', path='sample.txt', oldText='new', newText='will not apply')],
+        'preview': [call('edit', path='long.txt', oldText='previous', newText='changed'),
+                    call('write', path='large.txt', content='z' * 17000)],
         'skills': [call('load_skill', name='manual'), call('load_skill', name='test-skill'),
                    call('read_skill', path='../outside'), call('read_skill', path='escape'),
                    call('read_skill', path='references/reference.txt')],
@@ -141,7 +143,8 @@ def main():
                 return [message['content'] for message in responses]
 
             output = run('files', ['no', 'yes', 'yes', 'yes'])
-            assert 'fixture finished' in output and '--- added bytes ---' in output and 'workspace tools enabled' in output
+            assert 'fixture finished' in output and '- old\r\n+ new' in output and 'workspace tools enabled' in output
+            assert '[denied] read' in output and '[ok] edit sample.txt | updated' in output and '[failed] read' in output
             values = results('files', 8)
             assert values[0].startswith('Denied') and values[1] == 'old\n'
             assert values[2].startswith('File saved') and sample.read_text() == 'new\n'
@@ -150,7 +153,8 @@ def main():
             assert 'exactly once' in values[6] and 'Invalid JSON' in values[7]
             assert not list(work.glob('.pi98-write-*'))
 
-            run('shell', ['yes', 'no', 'yes'])
+            shell = run('shell', ['yes', 'no', 'yes'])
+            assert '[failed] bash | Exit status: 4' in shell and '[denied] bash' in shell and 'timed out' in shell
             values = results('shell', 3)
             assert values[0].startswith('Exit status: 4\nunset\n') and 'stderr' in values[0]
             assert 'secret-sentinel' not in values[0] and 'Denied' in values[1]
@@ -165,6 +169,12 @@ def main():
             assert 'File changed after preview' in results('stale', 1)[0]
             assert sample.read_text() == 'external change\n'
 
+            (work / 'long.txt').write_text('x' * 20000 + 'previous')
+            preview = run('preview', ['y'])
+            assert 'byte offset 20000' in preview and 'previous' in preview and 'changed' in preview
+            assert (work / 'long.txt').read_text() == 'x' * 20000 + 'changed'
+            assert 'too large to show' in results('preview', 2)[1] and not (work / 'large.txt').exists()
+
             run('skills', ['yes', 'yes'], '--auto-skills')
             offered = json.dumps(recorded['skills'][0]['tools'])
             assert 'Public description' in offered and 'Manual secret metadata' not in offered
@@ -176,6 +186,12 @@ def main():
 
             assert 'Tool call limit exceeded' in run('limit', [], status=1)
             assert len(recorded['limit']) == 1
+            assert 'fixture finished' in run('limit', ['a'], '--max-tool-calls', '9')
+            assert len(results('limit', 9)) == 9
+            for invalid in ('', '-1', '1.0', '0', '65', '1x', '99999999999999999999'):
+                bad = subprocess.run([str(binary), '--max-tool-calls', invalid, 'never'], env=env,
+                                     input=b'', capture_output=True, timeout=5)
+                assert bad.returncode == 2 and 'never' not in recorded
             denied = subprocess.run([str(binary), '--no-stream', 'unavailable'], cwd=work, env=env, capture_output=True,
                                     text=True, input='', timeout=5)
             assert denied.returncode == 1 and 'tools are disabled' in denied.stderr

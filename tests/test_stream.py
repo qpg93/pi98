@@ -136,7 +136,7 @@ def exercise_agent(binary, config, server, terminal):
     assert b'[auto-read]' in result and b'second.txt' in result and b'Default streamed reply' in result
     request = server.requests[-1]
     assert request['stream'] is True
-    assert sorted(t['function']['name'] for t in request['tools']) == ['bash', 'edit', 'read', 'write']
+    assert sorted(t['function']['name'] for t in request['tools']) == ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write']
     assistant, first, second = request['messages'][-3:]
     assert assistant['content'] is None and len(assistant['tool_calls']) == 2
     assert first['tool_call_id'] == 'call-0' and first['content'] == 'sample first.txt'
@@ -145,7 +145,7 @@ def exercise_agent(binary, config, server, terminal):
     terminal.send('agent-guard\nyes')  # A pasted line must not authorize a tool.
     assert b'.hidden' in terminal.expect(approve)
     terminal.send('')
-    assert b'--- added bytes ---' in terminal.expect(approve)
+    assert b'+ data' in terminal.expect(approve)
     terminal.send('a')
     assert b'touch unapproved' in terminal.expect(approve)
     terminal.send('n')

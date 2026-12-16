@@ -88,7 +88,7 @@ void Editor::recall(int direction)
 
 void Editor::complete()
 {
-    static const char* const commands[] = {"/help", "/model", "/skills", "/skill:", "/clear", "/quit"};
+    static const char* const commands[] = {"/help", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit"};
     if (text_.empty() || text_[0] != '/' || cursor_ != text_.size()) {
         insert("    ");
         return;
