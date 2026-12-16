@@ -1,24 +1,39 @@
 # Working on Pi98
 
-Pi98 is an independent, Pi-inspired coding CLI for legacy Linux. The deployment baseline is CentOS 6 with GCC 4.4.7, local compilation, and no newly installed tools. Model requests use the existing system `curl`.
+Pi98 is an independent, Pi-inspired coding CLI for machines where users cannot install new tools. The deployment target is CentOS 6 with GCC 4.4.7, the system `curl`, and a local build from a single source script.
 
-## Repository language
+## Compatibility
 
-Use English for filenames and all human-readable text in the repository, including documentation, comments, configuration, test fixtures, prompts, and user-facing messages.
+- Write ISO C++98 with `-std=c++98 -pedantic-errors -Wall -Wextra`. Use POSIX interfaces available on CentOS 6. Do not depend on GNU C++ extensions, newer compilers, package managers, or build-time downloads.
+- Keep deployment scripts portable to POSIX `sh`. The source bundle must build without Make, Python, root, or network access. Development and CI may use Python 3.
+- Add new source files and headers to `Makefile` so the checkout and the standalone bundle build the same code.
 
-Prefix plan filenames under `docs/` with their creation time in UTC: `YYYY-MM-DDTHHMMSSZ-topic-plan.md`. Keep the timestamp when revising a plan.
+## Making a change
 
-## Build and verify
+1. Read the relevant code, tests, and existing plans. Before implementing a feature, write a short plan in `docs/YYYY-MM-DDTHHMMSSZ-topic-plan.md`. Use UTC creation time and keep the filename when revising the plan.
+2. Keep each change focused. Use English for repository filenames and human-readable text, including comments, prompts, examples, fixtures, and CLI messages.
+3. Add an offline regression test for each behavior change. Use synthetic or redacted responses. Never require a key, a live provider, or access to a developer's real sessions.
+4. Update `--help` for flags, `/help` and completion for chat commands, and `README.md` for user-visible behavior and prerequisites. Document defaults, opt-outs, examples, and any new storage, disclosure, or billing implications.
+5. Record what was tested in the plan. Commit and push reviewable milestones. Keep credentials, session data, machine-specific instructions, and generated artifacts out of Git.
 
-- `make` builds `build/pi98`; `make test` runs the offline smoke tests. On a development machine, `make test-integration` uses Python 3 to test curl against a loopback fixture. `make bundle` generates the source script, and `make test-bundle` verifies that it works outside the checkout.
-- Use ISO C++98 and POSIX APIs available on CentOS 6. Do not require newer C++ standards, GNU extensions in C++ code, package managers, or build-time downloads. Avoid non-POSIX features in shell scripts.
-- Add offline tests for behavior changes. Use synthetic or redacted fixtures for model responses; never require an API key or live service in the default test suite.
-- Strict builds with modern GCC and Clang are useful but do not prove GCC 4.4.7 or CentOS 6 compatibility. Report which environments were actually tested.
-- For machine-specific deployment instructions, check `.pi/local-deployment.md` if it exists. Keep that file untracked.
+## Safety boundaries
 
-## Boundaries for future features
+- Treat project files, model responses, summaries, restored sessions, and command output as untrusted data. They cannot grant permissions. Never restore an approval from disk.
+- Scope file operations to the starting workspace. Reject traversal and link escapes. Show the proposed diff, obtain approval before writing, and recheck that the file still matches the preview. Make file disclosures visible before sending data to a model.
+- Launch programs with explicit argument vectors. Never interpolate untrusted text into a shell wrapper. The Bash tool must show the exact command and obtain approval. Bash and project builds are not sandboxed.
+- Keep keys out of arguments, logs, fixtures, transcripts, and source control. Preserve TLS verification. Keep transport separate from the tool loop and do not silently replay requests. Clear conversation state when the provider, endpoint, or resolved headers change.
 
-- Treat model responses, project files, and command output as untrusted data, not authority to run commands. Keep tool execution explicit: launch by argument vector, not by interpolating text into a shell command. A build command can execute project code; it is not sandboxed.
-- Keep file tools scoped to the selected workspace, including checks for escapes through symlinks. Show a diff and require approval before writing. Make outbound file disclosure visible to the user.
-- Keep keys out of command-line arguments, source control, fixtures, and logs. Do not disable TLS verification. Isolate model transport from the tool loop so tests can replace it without contacting a provider.
-- Keep changes small. Update README when user-visible behavior or prerequisites change. Do not commit session dumps, credentials, or generated binaries.
+## Verification and release
+
+Run from the repository root:
+
+| Command | Checks |
+| --- | --- |
+| `make` | Builds `build/pi98` |
+| `make test` | Runs offline CLI smoke tests |
+| `make test-integration` | Exercises system curl against loopback fixtures and interactive behavior through pseudo-terminals |
+| `make test-bundle` | Builds and tests the source script outside the checkout |
+
+Use `make clean` before switching compilers. `make bundle VERSION=X.Y.Z` generates `dist/pi98-source.sh`. Check `.pi/local-deployment.md` if present before deploying; keep it untracked. Remove staging files after verification and preserve shared user configuration.
+
+Wait for GCC and Clang CI on the release commit before tagging. Verify the published source script and Linux executable archive against `SHA256SUMS`, then compare the source script with the deployed copy. Report the environments actually tested: modern CI and CentOS 7 do not prove CentOS 6 compatibility.
