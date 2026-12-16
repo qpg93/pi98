@@ -195,5 +195,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Interactive agent and inline terminal](docs/2026-12-16T154811Z-interactive-agent-plan.md)
 - [Workspace exploration and tool feedback](docs/2026-12-16T161540Z-workspace-exploration-plan.md)
 - [Thinking display, usage and compaction](docs/2026-12-16T163147Z-context-management-plan.md)
+- [Local sessions](docs/2026-12-16T164548Z-session-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
