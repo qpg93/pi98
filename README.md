@@ -2,7 +2,7 @@
 
 A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines where you must compile locally with GCC 4.4.7 and cannot install new tools.
 
-Pi98 supports text chat, local Agent Skills, and optional workspace tools with compatible model endpoints. It does not implement Pi's sessions or extensions.
+Pi98 supports streaming chat, local Agent Skills, and workspace tools with compatible model endpoints. It does not implement Pi's sessions or extensions.
 
 ## Build on CentOS 6 from one file
 
@@ -64,13 +64,13 @@ Set the referenced environment variable in your shell without putting its value 
 ./build/pi98
 ```
 
-The last command starts terminal chat; use `/clear` to reset the in-memory conversation and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
+The last command starts terminal chat; workspace tools are enabled by default in a terminal. Use `--no-tools` for a text-only endpoint, `/clear` to reset the conversation and read grant, and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
 
 ### Streaming replies
 
 Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
 
-Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Reasoning deltas are not displayed. `--tools` uses the existing buffered mode; combining `--stream` with `--tools` is an error.
+Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Reasoning deltas are not displayed. Tool arguments can arrive in fragments. Pi98 waits for a complete tool batch, `finish_reason: "tool_calls"`, `[DONE]` and a successful transfer before processing the calls. Cancelling a later request does not undo earlier actions.
 
 ### Switch models during chat
 
@@ -83,7 +83,7 @@ Pi98 validates the selected configuration before switching. It keeps the convers
 - Configure an explicit provider and model with `api: "openai-completions"`. Set `baseUrl` to the API root (typically ending in `/v1`), not the full `/chat/completions` URL. Model-level `api` and `baseUrl` override provider values.
 - `apiKey` accepts a literal, `$NAME`, or `${NAME}`. An explicitly configured `Authorization` header takes precedence over the default Bearer header. Provider and model `headers` support the same credential syntax; model headers override provider headers. Credential commands (`!command`) are rejected, never executed.
 - Pi98 does not use Pi's `auth.json`, OAuth login, built-in model catalog, API extensions, other API protocols, or thinking settings. Unrelated settings and model metadata are ignored.
-- Use HTTPS for remote endpoints whenever possible. TLS certificate verification stays enabled, and Pi98 does not follow redirects. Each chat turn sends the current conversation to the configured endpoint. Local files are not sent automatically.
+- Use HTTPS for remote endpoints whenever possible. TLS certificate verification stays enabled, and Pi98 does not follow redirects. Each chat turn sends the current conversation to the configured endpoint. Workspace file contents require a one-time approval or a conversation read grant. Do not grant broad read access in a workspace containing secrets.
 
 ### Use an HTTP-only gateway
 
@@ -123,18 +123,19 @@ Pi98 can reuse directory-form Pi `SKILL.md` files. Discover skills with `./build
 
 Discovery checks user-configured `settings.json` skill paths first, then `<agent-dir>/skills/` and `~/.agents/skills/`. Relative paths in `settings.json` resolve from the agent directory. Use `--project-skills` to also include `.pi/skills/` and `.agents/skills/` in the starting workspace. Skills are instructions sent to your model, not programs run on your machine. Their text remains in the in-memory conversation until you clear it.
 
-For model-driven skill selection, opt in with `--tools --auto-skills`. The model receives only names and descriptions until you approve loading a skill. `disable-model-invocation: true` makes a skill manual-only. When a skill is active, the `read_skill` tool can request approved reads of its supporting files. Skills never pre-approve a tool or execute scripts automatically.
+For model-driven skill selection, opt in with `--auto-skills` in tool mode. The model receives only names and descriptions until you approve loading a skill. `disable-model-invocation: true` makes a skill manual-only. When a skill is active, the `read_skill` tool can request approved reads of its supporting files. Skills never pre-approve a tool or execute scripts automatically.
 
 ## Workspace tools
 
-Run from the workspace directory and use an endpoint that supports OpenAI-style function calling:
+Start Pi98 in the workspace directory. Terminal chat and terminal one-shot prompts offer `read`, `write`, `edit` and `bash` by default. The endpoint must support OpenAI-style function calling. `--no-tools` disables tools independently of `--no-stream`. Pipes and redirects default to text only. Explicit `--tools` requires terminal input and stderr for approvals.
 
 ```sh
-./build/pi98 --tools "Read the Makefile and explain the build."
-./build/pi98 --tools --auto-skills
+./build/pi98 "Read the Makefile and explain the build."
+./build/pi98 --auto-skills
+./build/pi98 --no-tools
 ```
 
-Without `--tools`, Pi98 remains a text-only client. Tool mode needs a terminal and asks you to type `yes` for each action:
+At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, `a` allows **all eligible non-hidden workspace files** to be read and sent to the model for this conversation. This can include sensitive files. Each automatic read still shows the path and requested range. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
 
 - `read` sends an approved page of a UTF-8 workspace file to the model. Use an optional one-based `offset` and a `limit` in lines. Each page is capped at 2,000 lines or 50 KiB, whichever comes first, and reports the next offset when there is more to read. No single request sends a partial line.
 - `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both preview the changed bytes before writing and keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <sys/stat.h>
+#include <termios.h>
 #include <unistd.h>
 
 namespace pi98 {
@@ -126,13 +127,29 @@ static std::string escaped(const std::string& text, bool multiline)
 std::string preview_text(const std::string& text) { return escaped(text, true); }
 std::string preview_line(const std::string& text) { return escaped(text, false); }
 
-bool approve(const std::string& preview)
+bool approve(const std::string& preview, bool* read_grant)
 {
     if (!isatty(STDIN_FILENO) || !isatty(STDERR_FILENO))
         return false;
-    std::cerr << '\n' << preview << "\nApprove this action? Type yes: " << std::flush;
+    if (read_grant && *read_grant) {
+        std::cerr << "[auto-read] " << preview << '\n';
+        return true;
+    }
+    // Discard queued terminal input (for example, a multiline prompt paste).
+    if (tcflush(STDIN_FILENO, TCIFLUSH) != 0)
+        throw std::runtime_error("Cannot prepare the terminal for approval");
+    std::cerr << '\n' << preview << '\n';
+    if (read_grant)
+        std::cerr << "[a] Allow sending all non-hidden workspace files for this conversation, including future reads.\n";
+    std::cerr << "Approve this action? [y/N]: " << std::flush;
     std::string answer;
-    return std::getline(std::cin, answer) && answer == "yes";
+    if (!std::getline(std::cin, answer))
+        return false;
+    if (read_grant && answer == "a") {
+        *read_grant = true;
+        return true;
+    }
+    return answer == "y" || answer == "yes";
 }
 
 } // namespace pi98

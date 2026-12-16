@@ -86,7 +86,8 @@ StreamHeader stream_response_header(const std::string& wire, bool allow_tunnel, 
     }
 }
 
-EventStream::EventStream(TextSink& sink) : sink_(sink), has_data_(false), after_cr_(false), done_(false) {}
+EventStream::EventStream(TextSink& sink, bool tools) :
+    sink_(sink), tools_(tools), has_data_(false), after_cr_(false), done_(false) {}
 
 void EventStream::feed(const char* data, std::size_t size)
 {
@@ -139,6 +140,41 @@ void EventStream::finish_line()
     }
 }
 
+static void append_field(std::string& field, const picojson::value& part, std::size_t limit)
+{
+    if (part.is<picojson::null>())
+        return;
+    if (!part.is<std::string>() || part.get<std::string>().size() > limit - field.size())
+        throw std::runtime_error("Invalid or oversized streamed tool field");
+    field += part.get<std::string>();
+}
+
+void EventStream::append_calls(const picojson::array& calls)
+{
+    if (!tools_ && !calls.empty())
+        throw std::runtime_error("The model requested tools, but tools are disabled");
+    for (picojson::array::const_iterator it = calls.begin(); it != calls.end(); ++it) {
+        if (!it->is<picojson::object>() || !it->get("index").is<double>())
+            throw std::runtime_error("Missing streamed tool index");
+        const double index = it->get("index").get<double>();
+        if (!(index >= 0 && index < tool_call_limit && index == static_cast<unsigned int>(index)))
+            throw std::runtime_error("Invalid streamed tool index");
+        const std::size_t slot = static_cast<std::size_t>(index);
+        if (calls_.size() <= slot)
+            calls_.resize(slot + 1);
+        PendingCall& call = calls_[slot];
+        append_field(call.id, it->get("id"), 256);
+        append_field(call.type, it->get("type"), 16);
+        const picojson::value& function = it->get("function");
+        if (function.is<picojson::null>())
+            continue;
+        if (!function.is<picojson::object>())
+            throw std::runtime_error("Invalid streamed function");
+        append_field(call.name, function.get("name"), 128);
+        append_field(call.arguments, function.get("arguments"), 6 * text_limit + 4096);
+    }
+}
+
 void EventStream::dispatch()
 {
     if (data_ == "[DONE]") {
@@ -157,20 +193,30 @@ void EventStream::dispatch()
     if (results.empty())
         return; // Usage-only frame.
     const picojson::value& first = results.front();
-    if (!first.is<picojson::object>())
-        throw std::runtime_error("Invalid choice in the model stream");
+    if (results.size() != 1 || !first.is<picojson::object>() || !reason_.empty())
+        throw std::runtime_error("Invalid or unexpected choice in the model stream");
+    const picojson::value& choice = first.get("index");
+    if (!choice.is<picojson::null>() && (!choice.is<double>() || choice.get<double>() != 0))
+        throw std::runtime_error("Unexpected choice index in the model stream");
     const picojson::value& reason = first.get("finish_reason");
-    if (reason.is<std::string>() && (reason.get<std::string>() == "tool_calls" || reason.get<std::string>() == "function_call"))
-        throw std::runtime_error("Streamed tool calls are not supported; use --tools without --stream");
+    if (!reason.is<picojson::null>()) {
+        if (!reason.is<std::string>() || reason.get<std::string>().empty())
+            throw std::runtime_error("Invalid stream finish reason");
+        reason_ = reason.get<std::string>();
+        if (reason_ == "function_call")
+            throw std::runtime_error("Legacy function calls are not supported");
+    }
     const picojson::value& delta = first.get("delta");
     if (delta.is<picojson::null>() && reason.is<std::string>())
         return;
     if (!delta.is<picojson::object>())
         throw std::runtime_error("Expected a text delta in the model stream");
     const picojson::value& calls = delta.get("tool_calls");
-    if ((!calls.is<picojson::null>() && !(calls.is<picojson::array>() && calls.get<picojson::array>().empty())) ||
-        !delta.get("function_call").is<picojson::null>())
-        throw std::runtime_error("Streamed tool calls are not supported; use --tools without --stream");
+    if (!delta.get("function_call").is<picojson::null>() ||
+        (!calls.is<picojson::null>() && !calls.is<picojson::array>()))
+        throw std::runtime_error("Invalid or unsupported streamed function call");
+    if (calls.is<picojson::array>())
+        append_calls(calls.get<picojson::array>());
     const picojson::value& content = delta.get("content");
     if (content.is<picojson::null>())
         return; // Role or reasoning-only frame.
@@ -186,13 +232,34 @@ void EventStream::dispatch()
     sink_.delta(text);
 }
 
-const std::string& EventStream::finish() const
+picojson::object EventStream::finish() const
 {
     if (!done_)
         throw std::runtime_error("Model stream ended before [DONE]; the partial reply was not saved");
-    if (answer_.empty())
+    if ((reason_ == "tool_calls") != !calls_.empty())
+        throw std::runtime_error("Incomplete streamed tool batch");
+    picojson::array batch;
+    for (std::size_t i = 0; i < calls_.size(); ++i) {
+        const PendingCall& call = calls_[i];
+        if (call.id.empty() || call.type != "function" || call.name.empty() ||
+            !parse_json(call.arguments, "streamed tool arguments").is<picojson::object>())
+            throw std::runtime_error("Incomplete streamed tool call");
+        picojson::object function, entry;
+        function["name"] = picojson::value(call.name);
+        function["arguments"] = picojson::value(call.arguments);
+        entry["id"] = picojson::value(call.id);
+        entry["type"] = picojson::value(call.type);
+        entry["function"] = picojson::value(function);
+        batch.push_back(picojson::value(entry));
+    }
+    picojson::object message;
+    if (!answer_.empty())
+        message["content"] = picojson::value(answer_);
+    if (!batch.empty())
+        message["tool_calls"] = picojson::value(batch);
+    if (message.empty())
         throw std::runtime_error("The completed model stream contained no text");
-    return answer_;
+    return message;
 }
 
 } // namespace pi98

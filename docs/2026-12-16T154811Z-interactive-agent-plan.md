@@ -1,6 +1,6 @@
 # Interactive agent and inline terminal plan
 
-**Status:** Planned. Implement the tool and permission changes before replacing terminal input.
+**Status:** First milestone implemented for v0.2.1. Verified with the source bundle on CentOS 7.7 (GCC 4.8.5, curl 7.29.0) using loopback fixtures and a live DeepSeek read of a synthetic file through a temporary SOCKS tunnel. The inline editor remains planned.
 
 ## Reference and constraints
 
@@ -10,7 +10,7 @@ Pi's [CLI](https://github.com/earendil-works/pi/blob/a6ff98767c77d03043fdce16a38
 
 - Enable workspace tools for terminal chat and terminal one-shot prompts when stdin, stdout and stderr are terminals. Retain `--tools` for explicit use. Provide `--no-tools` for text-only models and sessions. Keep pipes and redirects text-only by default. Do not enable automatic skill discovery for the model by default.
 - Keep streaming enabled. Assemble OpenAI-style tool deltas by index while displaying answer text, never partial arguments. Require a complete tool finish reason, `[DONE]`, valid transport status and a validated batch before dispatch. Do not retry. Preserve the eight-call limit, cancellation and `--no-stream` compatibility.
-- At the first workspace read, offer one read, all eligible workspace reads for this conversation, or deny. Announce each outgoing page even under a grant. Clear the grant on `/clear`, model selection or exit. Do not persist it or extend it to skill files, commands or changes. Preserve path restrictions and reject links. Approval prompts accept `y` or `yes`; Enter denies. Show exact changes or commands before requesting approval. Never accept queued prompt input as an approval.
+- At the first workspace read, offer one read, all eligible non-hidden workspace reads for this conversation, or deny. Announce each outgoing page even under a grant. Clear the grant on `/clear`, model selection or exit. Do not persist it or extend it to skill files, commands or changes. Preserve path restrictions and reject links. Approval prompts accept `y` or `yes`; Enter denies. Show exact changes or commands before requesting approval. Never accept queued prompt input as an approval.
 - Test with loopback SSE and pseudo-terminals: interleaved calls, early text, truncation, cancellation, failed finish, replays, grant scope, explicit denial, write review, no-tools and redirected input. Build the source script on CentOS 7 with stock curl. Run GCC and Clang CI before publishing.
 
 ## Following milestone: GNOME Terminal inline UI

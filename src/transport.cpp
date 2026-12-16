@@ -304,7 +304,7 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     if (stream) {
         if (header != header_sse)
             throw std::runtime_error("Model endpoint did not return text/event-stream; use --no-stream for buffered replies");
-        return stream->finish();
+        return ""; // The parser owns the message; do not replay the wire data.
     }
     return result.substr(0, report.body_end);
 }
@@ -312,15 +312,21 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 } // namespace
 
 picojson::object complete(const Model& model, const picojson::array& messages,
-                          const picojson::array& tools)
+                          const picojson::array& tools, TextSink* stream)
 {
     picojson::object payload;
     payload["model"] = picojson::value(model.id);
     payload["messages"] = picojson::value(messages);
-    payload["stream"] = picojson::value(false);
+    payload["stream"] = picojson::value(stream != 0);
     if (!tools.empty())
         payload["tools"] = picojson::value(tools);
-    const picojson::value response = parse_json(request(model, picojson::value(payload).serialize()), "model response");
+    const std::string body = picojson::value(payload).serialize();
+    if (stream) {
+        EventStream events(*stream, !tools.empty());
+        request(model, body, &events);
+        return events.finish();
+    }
+    const picojson::value response = parse_json(request(model, body), "model response");
     if (response.is<picojson::object>()) {
         const picojson::value& choices = response.get("choices");
         if (choices.is<picojson::array>() && !choices.get<picojson::array>().empty()) {
@@ -333,16 +339,6 @@ picojson::object complete(const Model& model, const picojson::array& messages,
         }
     }
     throw std::runtime_error("Expected text at choices[0].message.content in the model response");
-}
-
-std::string complete_stream(const Model& model, const picojson::array& messages, TextSink& sink)
-{
-    picojson::object payload;
-    payload["model"] = picojson::value(model.id);
-    payload["messages"] = picojson::value(messages);
-    payload["stream"] = picojson::value(true);
-    EventStream stream(sink);
-    return request(model, picojson::value(payload).serialize(), &stream);
 }
 
 } // namespace pi98

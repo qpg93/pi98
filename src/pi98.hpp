@@ -24,10 +24,13 @@ struct ModelChoice {
     std::string id;
 };
 
+const unsigned int tool_call_limit = 8;
+
 class TextSink {
 public:
     virtual ~TextSink() {}
     virtual void delta(const std::string& text) = 0;
+    virtual void end_message() = 0;
 };
 
 class RequestCancelled : public std::runtime_error {
@@ -41,8 +44,7 @@ std::vector<ModelChoice> configured_models(const std::string& dir);
 Model load_model(const std::string& dir, const std::string& provider,
                  const std::string& id);
 picojson::object complete(const Model& model, const picojson::array& messages,
-                          const picojson::array& tools);
-std::string complete_stream(const Model& model, const picojson::array& messages, TextSink& sink);
+                          const picojson::array& tools, TextSink* stream);
 
 }
 

@@ -44,7 +44,7 @@ class Gateway(BaseHTTPRequestHandler):
 class Terminal:
     prompt = b'\r\n> '
 
-    def __init__(self, binary, workspace, config, flags=('--tools',)):
+    def __init__(self, binary, workspace, config, flags=('--no-stream',)):
         self.master, slave = pty.openpty()
         try:
             env = dict(os.environ)
@@ -158,7 +158,7 @@ def main():
         assert not a.recorded and not b.recorded
 
         terminal.send('/skill:carry-skill seed-turn')
-        preview = terminal.expect(b'Approve this action? Type yes: ')
+        preview = terminal.expect(b'Approve this action? [y/N]: ')
         assert b'Read and send up to 2000 lines from sample.txt starting at line 1 (50 KiB maximum)' in preview
         terminal.send('yes')
         assert b'Reply from gateway A' in terminal.expect(Terminal.prompt)

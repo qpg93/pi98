@@ -6,9 +6,14 @@
 
 namespace pi98 {
 
-std::string run_turn(const Model& model, picojson::array& history, bool tools,
-                     const Skills* automatic, Skill* active);
-std::string workspace_tool(const std::string& name, const picojson::object& arguments);
+struct ToolAccess {
+    ToolAccess() : allow_reads(false) {}
+    bool allow_reads;
+};
+
+std::string run_turn(const Model& model, picojson::array& history, ToolAccess* access,
+                     const Skills* automatic, Skill* active, TextSink* stream);
+std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolAccess& access);
 std::string skill_file(const Skill& active, const std::string& path);
 std::string shell_tool(const std::string& command, unsigned int timeout);
 std::string argument(const picojson::object& args, const char* key);

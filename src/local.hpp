@@ -32,7 +32,7 @@ std::string read_text_page(int fd, std::size_t offset, std::size_t limit);
 void validate_text(const std::string& text, std::size_t limit);
 std::string preview_text(const std::string& text);
 std::string preview_line(const std::string& text);
-bool approve(const std::string& preview);
+bool approve(const std::string& preview, bool* read_grant = 0);
 
 }
 

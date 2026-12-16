@@ -173,7 +173,7 @@ std::string argument(const picojson::object& args, const char* key)
     return found->second.get<std::string>();
 }
 
-std::string workspace_tool(const std::string& name, const picojson::object& args)
+std::string workspace_tool(const std::string& name, const picojson::object& args, ToolAccess& access)
 {
     const Target target(argument(args, "path"));
     struct stat original;
@@ -193,7 +193,8 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         std::ostringstream notice;
         notice << "Read and send up to " << limit << " lines from " << shown_path << " starting at line " << offset
                << " (50 KiB maximum) to the model.";
-        if (!approve(notice.str()))
+        const bool hidden = target.path()[0] == '.' || target.path().find("/.") != std::string::npos;
+        if (!approve(notice.str(), hidden ? 0 : &access.allow_reads))
             return "Denied by user; no file contents were sent.";
         return read_text_page(file.get(), offset, limit);
     }

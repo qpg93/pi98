@@ -10,13 +10,20 @@ StreamHeader stream_response_header(const std::string& wire, bool allow_tunnel, 
 
 class EventStream {
 public:
-    explicit EventStream(TextSink& sink);
+    EventStream(TextSink& sink, bool tools);
     void feed(const char* data, std::size_t size);
-    const std::string& finish() const;
+    picojson::object finish() const;
 private:
     void finish_line();
     void dispatch();
+    void append_calls(const picojson::array& calls);
+    struct PendingCall {
+        std::string id, type, name, arguments;
+    };
     TextSink& sink_;
+    bool tools_;
+    std::vector<PendingCall> calls_;
+    std::string reason_;
     std::string line_;
     std::string event_;
     std::string data_;

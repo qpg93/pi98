@@ -74,7 +74,7 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
-          Text replies now stream by default. Use `--no-stream` for endpoints that only return a single JSON response. `--tools` still uses buffered replies. Ctrl-C cancels an active stream without retaining its partial reply in conversation history.
+          Terminal chat and terminal one-shot prompts now enable workspace tools and streaming together by default. Use `--no-tools` for text-only endpoints and `--no-stream` for buffered JSON. Pipes and redirects default to text only. Ctrl-C cancels an active stream but does not undo completed actions.
 
           Interactive chat supports `/model` to list local models, `/model <id>` to switch within the current provider, and `/model <provider> <id>` to select a different provider. Failed selections leave the current model unchanged. A change in provider, endpoint, or request headers clears prior conversation and active skill context without changing the shared settings.
 
@@ -86,11 +86,13 @@ jobs:
 
           Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
 
-          Run `./pi98 --list-skills` to discover local skills. Use `./pi98 --tools` for `read`, `write`, `edit`, and `bash`, and add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling. Each tool action requires approval. Bash is not sandboxed.
+          Enter `y` to approve once or press Enter to decline. At a workspace read prompt, `a` allows all eligible non-hidden workspace files to be sent to the model for this conversation. Paths and ranges remain visible. `/clear`, selecting a model or exiting revokes this grant. Changes, commands and skill resources still require individual approval. Bash is not sandboxed.
+
+          Run `./pi98 --list-skills` to discover local skills. Add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling.
 
           **On legacy Linux:** Save the `-source.sh` asset as `pi98-source.sh`, then run `sh -n pi98-source.sh`, `sh pi98-source.sh`, and `./pi98 --version`. Compilation needs the local C++ compiler and standard Linux utilities, not Python, Make, or network access. For chat, run `./pi98 --check-config` and then `./pi98 "Hello"`.
 
-          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Its stock curl 7.29.0 passed a loopback fixture that withheld the end of the reply until the first delta appeared, and passed cancellation and history tests. A live DeepSeek hello also streamed successfully through a temporary SOCKS tunnel. Streaming has not been tested separately on CentOS 6. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
+          **Verification:** The source bundle was built on CentOS 7.7 with GCC 4.8.5 in strict C++98 mode. Stock curl 7.29.0 passed loopback tests for streamed tool batches, read grants, cancellation and model switching. A live DeepSeek test through a temporary SOCKS tunnel read a synthetic file and returned its contents. These changes have not been tested on CentOS 6. The prebuilt x86-64 executable was built and tested on Ubuntu 24.04. Use the source bundle on CentOS 6.
           NOTES
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_type=(--prerelease)

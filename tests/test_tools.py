@@ -25,7 +25,7 @@ def terminal(binary, args, workspace, env, approvals, status=0):
     finally:
         os.close(slave)
     output = b''
-    marker = b'Approve this action? Type yes: '
+    marker = b'Approve this action? [y/N]: '
     consumed = 0
     sent = 0
     try:
@@ -131,7 +131,7 @@ def main():
             env = dict(os.environ, HOME=str(home), PI_CODING_AGENT_DIR=str(config), FIXTURE_SECRET='secret-sentinel')
 
             def run(scenario, approvals, *flags, status=0):
-                return terminal(binary, ['--tools', *flags, scenario], work, env, approvals, status)
+                return terminal(binary, ['--tools', '--no-stream', *flags, scenario], work, env, approvals, status)
 
             def results(scenario, length):
                 messages = recorded[scenario][-1]['messages']
@@ -141,7 +141,7 @@ def main():
                 return [message['content'] for message in responses]
 
             output = run('files', ['no', 'yes', 'yes', 'yes'])
-            assert 'fixture finished' in output and '--- added bytes ---' in output and '--tools uses buffered replies' in output
+            assert 'fixture finished' in output and '--- added bytes ---' in output and 'workspace tools enabled' in output
             values = results('files', 8)
             assert values[0].startswith('Denied') and values[1] == 'old\n'
             assert values[2].startswith('File saved') and sample.read_text() == 'new\n'
@@ -178,7 +178,7 @@ def main():
             assert len(recorded['limit']) == 1
             denied = subprocess.run([str(binary), '--no-stream', 'unavailable'], cwd=work, env=env, capture_output=True,
                                     text=True, input='', timeout=5)
-            assert denied.returncode == 1 and '--tools is not enabled' in denied.stderr
+            assert denied.returncode == 1 and 'tools are disabled' in denied.stderr
             assert 'tools' not in recorded['unavailable'][0] and not (work / 'unauthorized.txt').exists()
             no_tty = subprocess.run([str(binary), '--tools', 'no-tty'], cwd=work, env=env, capture_output=True,
                                     text=True, input='', timeout=5)

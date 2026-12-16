@@ -62,6 +62,9 @@ class Endpoint(BaseHTTPRequestHandler):
         self.send_response(401 if prompt == 'denied-http' else 200)
         self.send_header('Content-Type', 'Text/Event-Stream; charset=UTF-8')
         self.end_headers()
+        if prompt.startswith('agent-') and payload['messages'][-1]['role'] == 'user':
+            self.tool_batch(prompt)
+            return
         if prompt == 'gated':
             self.send_bytes(b': keepalive\r\n\r\n')
             self.send_bytes(event({'choices': [{'delta': {'reasoning_content': 'HIDDEN reasoning'}}]}))
@@ -92,6 +95,81 @@ class Endpoint(BaseHTTPRequestHandler):
             text = 'Stable reply' if prompt == 'previous' else 'Default streamed reply'
             self.send_bytes(event(delta(text)))
         self.send_bytes(b'data: [DONE]\n\n')
+
+    def tool_batch(self, prompt):
+        batch = [('read', {'path': 'first.txt'})]
+        if prompt in ('agent-pair', 'agent-bad'):
+            batch.append(('read', {'path': 'second.txt'}))
+        elif prompt == 'agent-guard':
+            batch = [('read', {'path': '.hidden'}), ('write', {'path': 'new.txt', 'content': 'data'}),
+                     ('bash', {'command': 'touch unapproved'})]
+        start, rest = [], []
+        for i, (name, args) in enumerate(batch):
+            arg = json.dumps(args)
+            start.append({'index': i, 'type': 'function', 'id': 'call-%d' % i,
+                          'function': {'name': name[:1], 'arguments': arg[:4]}})
+            rest.append({'index': i, 'function': {'name': name[1:], 'arguments': arg[4:]}})
+        if prompt == 'agent-bad':
+            rest[-1]['function']['arguments'] = ''
+        for parts in (start, rest[::-1]):
+            self.send_bytes(event({'choices': [{'index': 0, 'delta': {'tool_calls': parts}}]}))
+        reason = 'length' if prompt == 'agent-length' else 'tool_calls'
+        self.send_bytes(event({'choices': [{'delta': {}, 'finish_reason': reason}]}))
+        if prompt != 'agent-truncated':
+            self.send_bytes(b'data: [DONE]\n\n')
+
+
+def exercise_agent(binary, config, server, terminal):
+    approve = b'Approve this action? [y/N]: '
+    for name in ('first.txt', 'second.txt', '.hidden'):
+        with open(os.path.join(config, name), 'w') as output:
+            output.write('sample ' + name)
+    for prompt, marker in [('agent-truncated', b'ended before [DONE]'), ('agent-length', b'Incomplete streamed'),
+                           ('agent-bad', b'Invalid JSON')]:
+        result = terminal.command(prompt)
+        assert marker in result and approve not in result
+    terminal.send('agent-pair')
+    preview = terminal.expect(approve)
+    assert b'first.txt' in preview and b'[a]' in preview
+    terminal.send('a')
+    result = terminal.expect(Terminal.prompt)
+    assert b'[auto-read]' in result and b'second.txt' in result and b'Default streamed reply' in result
+    request = server.requests[-1]
+    assert request['stream'] is True
+    assert sorted(t['function']['name'] for t in request['tools']) == ['bash', 'edit', 'read', 'write']
+    assistant, first, second = request['messages'][-3:]
+    assert assistant['content'] is None and len(assistant['tool_calls']) == 2
+    assert first['tool_call_id'] == 'call-0' and first['content'] == 'sample first.txt'
+    assert second['tool_call_id'] == 'call-1' and second['content'] == 'sample second.txt'
+    assert b'[auto-read]' in terminal.command('agent-read')
+    terminal.send('agent-guard\nyes')  # A pasted line must not authorize a tool.
+    assert b'.hidden' in terminal.expect(approve)
+    terminal.send('')
+    assert b'--- added bytes ---' in terminal.expect(approve)
+    terminal.send('a')
+    assert b'touch unapproved' in terminal.expect(approve)
+    terminal.send('n')
+    terminal.expect(Terminal.prompt)
+    assert all(m['content'].startswith('Denied') for m in server.requests[-1]['messages'][-3:])
+    assert not any(os.path.exists(os.path.join(config, p)) for p in ('new.txt', 'unapproved'))
+    terminal.command('/model fixture')
+    terminal.send('agent-read')
+    terminal.expect(approve)
+    terminal.send('a')
+    terminal.expect(Terminal.prompt)
+    terminal.command('/clear')
+    terminal.send('agent-read')
+    terminal.expect(approve)
+    terminal.send('y')
+    terminal.expect(Terminal.prompt)
+    assert server.requests[-1]['messages'][-1]['content'] == 'sample first.txt'
+    plain = Terminal(binary, config, config, flags=('--no-tools',))
+    try:
+        plain.expect(Terminal.prompt)
+        assert b'tools are disabled' in plain.command('agent-read')
+        assert 'tools' not in server.requests[-1]
+    finally:
+        plain.close()
 
 
 def read_until(pipe, marker):
@@ -138,7 +216,7 @@ def main():
         app = subprocess.Popen(command + ['gated'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         first = read_until(app.stdout, b'First caf\xc3\xa9')
         assert first == b'First caf\xc3\xa9' and app.poll() is None
-        assert server.requests[-1]['stream'] is True
+        assert server.requests[-1]['stream'] is True and 'tools' not in server.requests[-1]
         server.allow_finish.set()
         rest, error = app.communicate()
         assert app.returncode == 0 and rest == b' then final.\n' and not error, (rest, error)
@@ -148,7 +226,7 @@ def main():
             ('not-sse', b'use --no-stream', b'PRIVATE non-stream body'),
             ('denied-http', b'HTTP 401', b'PRIVATE HTTP failure body'),
             ('malformed', b'Invalid JSON in model stream', b'PRIVATE invalid JSON'),
-            ('tool-frame', b'Streamed tool calls are not supported', b'function'),
+            ('tool-frame', b'tools are disabled', b'function'),
         ]
         for prompt, expected, private in cases:
             before = len(server.requests)
@@ -158,7 +236,7 @@ def main():
         assert run('--no-stream', 'buffered') == (0, b'Buffered answer\n', b'')
         assert server.requests[-1]['stream'] is False
         before = len(server.requests)
-        assert run('--stream', '--tools', 'never sent')[0] == 2
+        assert run('--tools', '--no-tools', 'never sent')[0] == 2
         assert run('--stream', '--no-stream', 'never sent')[0] == 2
         assert len(server.requests) == before
 
@@ -177,6 +255,8 @@ def main():
             {'role': 'user', 'content': 'previous'}, {'role': 'assistant', 'content': 'Stable reply'},
             {'role': 'user', 'content': 'next'},
         ]
+
+        exercise_agent(binary, config, server, terminal)
 
         app = subprocess.Popen(command + ['--stream', 'cancel-once'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         read_until(app.stdout, b'Cancellable partial.')
@@ -197,7 +277,7 @@ def main():
         server.server_close()
         worker.join()
         shutil.rmtree(config)
-    print('Default streaming, early output, cancellation, and history tests passed')
+    print('Streaming, default tools, read permissions, cancellation, and history tests passed')
 
 
 if __name__ == '__main__':

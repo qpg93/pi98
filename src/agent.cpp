@@ -61,7 +61,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     object read_options;
     read_options["offset"] = integer_property("First line to read, one-based (default: 1)", read_range_max);
     read_options["limit"] = integer_property("Maximum requested lines (default and effective maximum: 2000)", read_range_max);
-    tools.push_back(schema("read", "Read a page of a UTF-8 workspace file by relative path. Returns up to 2000 lines or 50 KiB. Follow the reported offset to continue. Requires user approval.",
+    tools.push_back(schema("read", "Read a page of a UTF-8 workspace file by relative path. Returns up to 2000 lines or 50 KiB. Follow the reported offset to continue. The client handles read permissions.",
                            "path", 0, 0, read_options));
     tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
     tools.push_back(schema("edit", "Replace exactly one occurrence of oldText with newText in a UTF-8 workspace file. Requires user approval.",
@@ -103,10 +103,10 @@ unsigned int timeout_argument(const object& args)
 }
 
 std::string invoke(const std::string& name, const object& args, const Skills* automatic,
-                   const std::set<std::string>& offered, Skill* active)
+                   const std::set<std::string>& offered, Skill* active, ToolAccess& access)
 {
     if (name == "read" || name == "write" || name == "edit")
-        return workspace_tool(name, args);
+        return workspace_tool(name, args, access);
     if (name == "bash")
         return shell_tool(argument(args, "command"), timeout_argument(args));
     if (name == "load_skill" && automatic && active) {
@@ -152,15 +152,17 @@ Call decode(const value& call, std::set<std::string>& used)
 
 } // namespace
 
-std::string run_turn(const Model& model, array& history, bool enabled, const Skills* automatic, Skill* active)
+std::string run_turn(const Model& model, array& history, ToolAccess* access,
+                     const Skills* automatic, Skill* active, TextSink* stream)
 {
-    const unsigned int limit = 8;
     std::set<std::string> used;
     std::size_t count = 0;
     for (;;) {
         std::set<std::string> offered;
-        const array tools = enabled ? advertise(automatic, offered, active && !active->name.empty()) : array();
-        const object response = complete(model, history, tools);
+        const array tools = access ? advertise(automatic, offered, active && !active->name.empty()) : array();
+        const object response = complete(model, history, tools, stream);
+        if (stream)
+            stream->end_message();
         const value& content = get(response, "content");
         const value& proposed = get(response, "tool_calls");
         const bool calls = proposed.is<array>() && !proposed.get<array>().empty();
@@ -175,10 +177,10 @@ std::string run_turn(const Model& model, array& history, bool enabled, const Ski
             history.push_back(value(assistant));
             return content.get<std::string>();
         }
-        if (!enabled)
-            throw std::runtime_error("The model requested tools, but --tools is not enabled");
+        if (!access)
+            throw std::runtime_error("The model requested tools, but tools are disabled");
         const array& batch = proposed.get<array>();
-        if (batch.size() > limit - count)
+        if (batch.size() > tool_call_limit - count)
             throw std::runtime_error("Tool call limit exceeded for this turn");
         count += batch.size();
         std::vector<Call> decoded;
@@ -208,7 +210,7 @@ std::string run_turn(const Model& model, array& history, bool enabled, const Ski
                 const value args = parse_json(call.args, "tool arguments");
                 if (!args.is<object>())
                     throw std::runtime_error("Tool arguments must be a JSON object");
-                result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active));
+                result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active, *access));
             } catch (const std::runtime_error& err) {
                 result["content"] = value(std::string("Error: ") + err.what());
             }

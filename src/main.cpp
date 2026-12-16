@@ -10,22 +10,22 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.2.0"
+#define PI98_VERSION "0.2.1"
 #endif
 
 namespace {
 
 void print_help()
 {
-    std::cout << "Usage: pi98 [--agent-dir DIR] [--provider ID] [--model ID] [--skill PATH] [--no-stream] [--] [PROMPT...]\n"
+    std::cout << "Usage: pi98 [--agent-dir DIR] [--provider ID] [--model ID] [--skill PATH] [--no-tools] [--no-stream] [--] [PROMPT...]\n"
               << "       pi98 [options] --check-config | --list-skills\n"
               << "       pi98 --help | --version\n"
               << "Read Pi's models.json and settings.json from ~/.pi/agent.\n"
               << "Without a prompt, start a terminal chat or read one prompt from stdin.\n"
               << "In terminal chat, use /model to list or switch models.\n"
               << "Text replies stream by default; use --no-stream for buffered replies.\n"
-              << "Use --tools to enable approved workspace tools in buffered mode.\n"
-              << "Use --auto-skills with --tools to offer skills to the model.\n"
+              << "Workspace tools default on in a terminal; --no-tools disables them.\n"
+              << "--tools requires terminal input and stderr. --auto-skills offers skills in tool mode.\n"
               << "Use --project-skills to discover skills in the starting workspace.\n";
 }
 
@@ -67,7 +67,13 @@ void print_fragment(const std::string& text)
 class TerminalText : public pi98::TextSink {
 public:
     TerminalText() : started_(false) {}
-    ~TerminalText() { if (started_) std::cout << '\n' << std::flush; }
+    ~TerminalText() { end_message(); }
+    virtual void end_message()
+    {
+        if (started_)
+            std::cout << '\n' << std::flush;
+        started_ = false;
+    }
     virtual void delta(const std::string& text)
     {
         started_ = true;
@@ -78,15 +84,13 @@ private:
     bool started_;
 };
 
-void answer(const pi98::Model& model, picojson::array& history, bool stream, bool tools,
+void answer(const pi98::Model& model, picojson::array& history, bool stream, pi98::ToolAccess* access,
             const pi98::Skills* automatic, pi98::Skill& active)
 {
-    if (stream) {
-        TerminalText output;
-        const std::string complete = pi98::complete_stream(model, history, output);
-        history.push_back(message("assistant", complete));
-    } else {
-        print_fragment(pi98::run_turn(model, history, tools, automatic, &active));
+    TerminalText output;
+    const std::string reply = pi98::run_turn(model, history, access, automatic, &active, stream ? &output : 0);
+    if (!stream) {
+        print_fragment(reply);
         std::cout << '\n';
     }
 }
@@ -109,7 +113,7 @@ std::string model_label(const std::string& provider, const std::string& id)
 }
 
 void model_command(const std::string& args, const std::string& dir, pi98::Model& current,
-                   picojson::array& history, pi98::Skill& active)
+                   picojson::array& history, pi98::Skill& active, pi98::ToolAccess* access)
 {
     std::istringstream tokens(args);
     std::string first, second, extra;
@@ -134,6 +138,10 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
                                               pi98::load_model(dir, current.provider, first);
     const bool same_route = next.provider == current.provider && next.url == current.url && next.headers == current.headers;
     current = next;
+    if (access && access->allow_reads) {
+        access->allow_reads = false;
+        std::cerr << "pi98: workspace read permission reset\n";
+    }
     if (!same_route) {
         history.clear();
         active = pi98::Skill();
@@ -145,7 +153,7 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
 }
 
 void chat(pi98::Model model, const std::string& dir, bool project_skills,
-          bool stream, bool tools, const pi98::Skills* automatic)
+          bool stream, pi98::ToolAccess* access, const pi98::Skills* automatic)
 {
     picojson::array history;
     pi98::Skill active;
@@ -155,6 +163,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         if (line == "/quit")
             break;
         if (line == "/clear") {
+            if (access)
+                access->allow_reads = false;
             history.clear();
             active = pi98::Skill();
             continue;
@@ -163,7 +173,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             continue;
         if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
             try {
-                model_command(line.substr(6), dir, model, history, active);
+                model_command(line.substr(6), dir, model, history, active, access);
             } catch (const std::runtime_error& error) {
                 std::cerr << "pi98: " << error.what() << " (model unchanged)\n";
             }
@@ -186,9 +196,9 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 line = use_skill(active, space == std::string::npos ? "" : line.substr(space + 1));
             }
             history.push_back(message("user", line));
-            answer(model, history, stream, tools, automatic, active);
+            answer(model, history, stream, access, automatic, active);
         } catch (const std::runtime_error& error) {
-            if (tools && history.size() > before + 1)
+            if (access && history.size() > before + 1)
                 std::cerr << "pi98: earlier approved actions were not rolled back\n";
             history.resize(before);
             active = previous_skill;
@@ -213,7 +223,8 @@ int main(int argc, char* argv[])
     bool check = false;
     bool show_skills = false;
     bool project_skills = false;
-    bool tools = false;
+    bool force_tools = false;
+    bool no_tools = false;
     bool force_stream = false;
     bool no_stream = false;
     bool auto_skills = false;
@@ -230,7 +241,9 @@ int main(int argc, char* argv[])
         } else if (!positional && arg == "--project-skills") {
             project_skills = true;
         } else if (!positional && arg == "--tools") {
-            tools = true;
+            force_tools = true;
+        } else if (!positional && arg == "--no-tools") {
+            no_tools = true;
         } else if (!positional && arg == "--stream") {
             force_stream = true;
         } else if (!positional && arg == "--no-stream") {
@@ -265,15 +278,17 @@ int main(int argc, char* argv[])
         std::cerr << "pi98: incompatible inspection options; see --help\n";
         return 2;
     }
+    const bool terminal = isatty(STDIN_FILENO);
+    const bool tools = force_tools || (!no_tools && terminal && isatty(STDOUT_FILENO) && isatty(STDERR_FILENO));
+    if ((force_tools && no_tools) || (force_stream && no_stream)) {
+        std::cerr << "pi98: conflicting tool or stream options; see --help\n";
+        return 2;
+    }
     if (auto_skills && !tools) {
-        std::cerr << "pi98: --auto-skills requires --tools; see --help\n";
+        std::cerr << "pi98: --auto-skills requires tools; see --help\n";
         return 2;
     }
-    if (force_stream && (tools || no_stream)) {
-        std::cerr << "pi98: --stream cannot be combined with --tools or --no-stream; see --help\n";
-        return 2;
-    }
-    const bool stream = !tools && !no_stream;
+    const bool stream = !no_stream;
     try {
         if (dir.empty())
             dir = agent_dir();
@@ -287,15 +302,17 @@ int main(int argc, char* argv[])
             std::cout << "Configuration OK (openai-completions)\n";
             return 0;
         }
-        const bool terminal = isatty(STDIN_FILENO);
         if (tools && (!terminal || !isatty(STDERR_FILENO)))
             throw std::runtime_error("--tools requires terminal input and stderr for approvals");
+        pi98::ToolAccess permissions;
+        pi98::ToolAccess* access = tools ? &permissions : 0;
         if (tools)
-            std::cerr << "pi98: --tools uses buffered replies\n";
+            std::cerr << "pi98: workspace tools enabled for " << model_label(selected.provider, selected.id)
+                      << " (use --no-tools for text only)\n";
         const pi98::Skills skills = auto_skills ? pi98::discover_skills(dir, project_skills) : pi98::Skills();
         const pi98::Skills* automatic = auto_skills ? &skills : 0;
         if (!has_prompt && terminal && skill_path.empty()) {
-            chat(selected, dir, project_skills, stream, tools, automatic);
+            chat(selected, dir, project_skills, stream, access, automatic);
             return 0;
         }
         if (!has_prompt && !terminal) {
@@ -317,7 +334,7 @@ int main(int argc, char* argv[])
             throw std::runtime_error("Provide a nonempty prompt");
         picojson::array messages;
         messages.push_back(message("user", prompt));
-        answer(selected, messages, stream, tools, automatic, active);
+        answer(selected, messages, stream, access, automatic, active);
     } catch (const pi98::RequestCancelled& error) {
         std::cerr << "pi98: " << error.what() << '\n';
         return 130;

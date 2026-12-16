@@ -85,7 +85,7 @@ def main():
             (workspace / 'escape').symlink_to(outside)
 
             def run(scenario, approvals):
-                output = terminal(binary, ['--tools', scenario], workspace, env, approvals)
+                output = terminal(binary, ['--no-stream', scenario], workspace, env, approvals)
                 assert 'Read fixture finished.' in output
                 messages = recorded[scenario][-1]['messages']
                 replies = [msg for msg in messages if msg['role'] == 'tool']
