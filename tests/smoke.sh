@@ -23,6 +23,7 @@ printf '%s\n' "$help" | awk '
 ' || fail 'expected separate, indented option descriptions within 78 columns'
 
 version=$("$bin" --version) || fail '--version should succeed'
+[ "$("$bin" -V)" = "$version" ] || fail '-V must match --version'
 case "$version" in
     'pi98 '[0-9]*) ;;
     *) fail 'unexpected --version output' ;;

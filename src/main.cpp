@@ -21,8 +21,8 @@ namespace {
 
 struct Options {
     Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true),
-                sessions(true), resume(false), render(true), window(0), max_tokens(0) {}
-    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render;
+                sessions(true), resume(false), render(true), verbose(false), window(0), max_tokens(0) {}
+    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render, verbose;
     unsigned int window, max_tokens;
 };
 
@@ -55,7 +55,7 @@ public:
     }
     virtual void thinking(const std::string& text)
     {
-        live_.track(text);
+        live_.track(text, show_ && !started_);
         if (!show_ || started_)
             return;
         live_.clear();
@@ -339,6 +339,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
             try {
                 model_command(line.substr(6), dir, model, conversation, active, access, ui, sessions);
+                model.verbose = options.verbose;
                 if (options.window)
                     model.context_window = options.window;
                 if (options.max_tokens)
@@ -399,7 +400,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             if (access)
                 access->color = ui.color();
             answer(model, task, options, access, automatic, active, &ui);
-            conversation = task.chat;
+            conversation.swap(task.chat);
             conversation.prompts.push_back(task.original);
             queue.insert(queue.end(), task.queue.begin(), task.queue.end());
             task = pi98::Task();
@@ -444,7 +445,7 @@ int main(int argc, char* argv[])
         pi98::print_help();
         return 0;
     }
-    if (argc == 2 && std::string(argv[1]) == "--version") {
+    if (argc == 2 && (std::string(argv[1]) == "--version" || std::string(argv[1]) == "-V")) {
         std::cout << "pi98 " << PI98_VERSION << '\n';
         return 0;
     }
@@ -487,6 +488,8 @@ int main(int argc, char* argv[])
             options.plain = true;
         } else if (!positional && arg == "--show-thinking") {
             options.thinking = true;
+        } else if (!positional && (arg == "-v" || arg == "--verbose")) {
+            options.verbose = true;
         } else if (!positional && arg == "--usage") {
             options.usage = true;
         } else if (!positional && arg == "--no-auto-compact") {
@@ -589,6 +592,7 @@ int main(int argc, char* argv[])
             return 0;
         }
         pi98::Model selected = pi98::load_model(dir, provider, model);
+        selected.verbose = options.verbose;
         if (options.window)
             selected.context_window = options.window;
         if (options.max_tokens)

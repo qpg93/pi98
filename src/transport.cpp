@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <locale>
+#include <iostream>
+#include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <fcntl.h>
@@ -182,6 +185,9 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 {
     if (json.size() > 1024UL * 1024UL)
         throw std::runtime_error("The conversation exceeds the 1 MiB request limit; start a new chat");
+    const double started = model.verbose ? clock_seconds() : 0;
+    if (model.verbose)
+        std::cerr << "[request] " << (stream ? "stream" : "buffered") << " | JSON bytes: " << json.size() << '\n';
     const Interrupt interrupt;
     std::string config = header_option("Content-Type: application/json");
     if (stream && !model.headers.count("accept"))
@@ -248,7 +254,7 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     sink.reset(-1);
 
     std::string result;
-    std::string::size_type scanned = 0;
+    std::string::size_type scanned = 0, received = 0;
     StreamHeader header = header_pending;
     char buffer[8192];
     for (;;) {
@@ -273,15 +279,20 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
             throw std::runtime_error("Could not read the model response from curl");
         if (!count)
             break;
-        result.append(buffer, static_cast<std::string::size_type>(count));
-        if (result.size() > 4UL * 1024UL * 1024UL)
+        received += static_cast<std::size_t>(count);
+        if (received > 4UL * 1024UL * 1024UL)
             throw std::runtime_error("Model response exceeds 4 MiB");
+        result.append(buffer, static_cast<std::size_t>(count));
         if (stream) {
             if (header == header_pending)
                 header = stream_response_header(result, !plain_http, scanned);
             if (header == header_sse) {
                 interrupt.check();
                 stream->feed(result.data() + scanned, result.size() - scanned);
+                // The parser owns the decoded stream. Retain only enough wire
+                // data for curl's trailing status and timing report.
+                if (result.size() > 16384)
+                    result.erase(0, result.size() - 512);
                 scanned = result.size();
             }
         }
@@ -289,16 +300,27 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     if (monitor)
         monitor->tick();
     const int exit_code = child.wait(interrupt);
+    const CurlReport report = parse_curl_report(result);
+    if (model.verbose) {
+        if (monitor)
+            monitor->end_message();
+        std::ostringstream log;
+        log << "[response] HTTP " << (report.code.empty() ? "?" : report.code) << " | curl " << exit_code
+            << " | captured bytes: " << received << " | " << std::fixed << std::setprecision(3)
+            << clock_seconds() - started << "s";
+        if (report.timings)
+            log << " | TCP " << report.tcp << "s | TLS " << report.tls << "s | first byte " << report.first_byte << 's';
+        std::cerr << log.str() << '\n';
+    }
     if (exit_code == 127)
         throw std::runtime_error("Cannot find or start curl on PATH");
     if (exit_code == 28)
-        throw std::runtime_error(timeout_message(parse_curl_report(result), model, plain_http));
+        throw std::runtime_error(timeout_message(report, model, plain_http));
     if (exit_code != 0) {
         std::ostringstream error;
         error << "curl failed (exit " << exit_code << "); check network and TLS configuration";
         throw std::runtime_error(error.str());
     }
-    const CurlReport report = parse_curl_report(result);
     if (report.code.empty())
         throw std::runtime_error("Missing or invalid HTTP status from curl");
     if (report.code[0] != '2')
@@ -316,33 +338,44 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 Reply complete(const Model& model, const picojson::array& messages,
                const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor)
 {
-    picojson::object payload;
-    payload["model"] = picojson::value(model.id);
-    payload["messages"] = picojson::value(messages);
-    payload["stream"] = picojson::value(stream != 0);
-    if (stream && request_usage && model.stream_usage) {
-        picojson::object options;
-        options["include_usage"] = picojson::value(true);
-        payload["stream_options"] = picojson::value(options);
+    // Serialize variable fields with picojson directly into the wire buffer.
+    // Reuse the same bytes for the meter, output budget and history limit.
+    std::string body = "{\"messages\":";
+    const std::size_t start = body.size();
+    append_json(body, messages);
+    const std::size_t history_bytes = body.size() - start;
+    body += ",\"model\":";
+    picojson::value(model.id).serialize(std::back_inserter(body));
+    body += stream ? ",\"stream\":true" : ",\"stream\":false";
+    if (stream && request_usage && model.stream_usage)
+        body += ",\"stream_options\":{\"include_usage\":true}";
+    if (!tools.empty()) {
+        body += ",\"tools\":";
+        append_json(body, tools);
     }
-    if (!tools.empty())
-        payload["tools"] = picojson::value(tools);
+    body += '}';
+    const double input = estimate_tokens(body);
     if (model.max_tokens) {
         unsigned int cap = model.max_tokens;
         if (model.context_window) {
-            const double available = model.context_window - estimate_tokens(picojson::value(payload).serialize());
+            const double available = model.context_window - input;
             if (available < 1)
                 throw std::runtime_error("Estimated input fills contextWindow; shorten the prompt or compact history");
             if (available < cap)
                 cap = static_cast<unsigned int>(available);
         }
-        payload[model.max_tokens_field] = picojson::value(static_cast<double>(cap));
+        body.insert(1, picojson::value(model.max_tokens_field).serialize() + ":" +
+                    picojson::value(static_cast<double>(cap)).serialize() + ",");
     }
-    const std::string body = picojson::value(payload).serialize();
+    if (monitor)
+        monitor->begin(input);
     if (stream) {
         EventStream events(*stream, !tools.empty());
         request(model, body, &events, monitor);
-        return events.finish();
+        Reply reply = events.finish();
+        reply.input_estimate = input;
+        reply.history_bytes = history_bytes;
+        return reply;
     }
     const picojson::value response = parse_json(request(model, body, 0, monitor), "model response");
     if (response.is<picojson::object>()) {
@@ -354,6 +387,8 @@ Reply complete(const Model& model, const picojson::array& messages,
             const picojson::value& message = first.get("message");
             if (message.is<picojson::object>()) {
                 Reply reply;
+                reply.input_estimate = input;
+                reply.history_bytes = history_bytes;
                 reply.message = message.get<picojson::object>();
                 reply.usage.read(response.get("usage"));
                 if (first.get("finish_reason").is<std::string>())

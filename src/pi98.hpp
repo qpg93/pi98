@@ -19,7 +19,7 @@ struct Model {
     unsigned int context_window, max_tokens;
     std::string max_tokens_field;
     double input_price, output_price;
-    bool stream_usage;
+    bool stream_usage, verbose;
     picojson::object headers;
 };
 
@@ -59,6 +59,9 @@ struct TokenUsage {
 };
 
 struct Reply {
+    Reply() : input_estimate(0), history_bytes(0) {}
+    double input_estimate;
+    std::size_t history_bytes;
     picojson::object message;
     TokenUsage usage;
     std::string finish_reason;

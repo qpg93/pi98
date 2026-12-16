@@ -134,12 +134,14 @@ void Live::finish()
     }
 }
 
-void Live::track(const std::string& text)
+void Live::track(const std::string& text, bool displayed)
 {
     if (!mode_)
         return;
     tokens_ += estimate_tokens(text);
     exact_ = false;
+    if (!displayed)
+        return;
     const std::size_t newline = text.rfind('\n');
     if (newline != std::string::npos)
         column_ = 0;
@@ -211,14 +213,16 @@ void Live::tick()
         throw RequestCancelled();
     }
     const double now = clock_seconds();
-    if (visible_ && now - last_ < 0.1)
+    if (now - last_ < 0.1)
         return;
     last_ = now;
     clear();
     struct winsize size;
     if (!window(size) || size.ws_col < 16)
         return;
-    const std::string label = !draft_.text().empty() ? " > " + preview_line(draft_.text()) :
+    const std::string& draft = draft_.text();
+    const std::size_t keep = size.ws_col - 5;
+    const std::string label = !draft.empty() ? " > " + preview_line(draft.substr(draft.size() > keep ? draft.size() - keep : 0)) :
         std::string("  ") + meter(tokens_, window_, !exact_) + (!task_->steering.empty() ? " | steering" : "") +
         (!task_->queue.empty() ? " | queued" : "");
     if (column_ + 12 < size.ws_col) {

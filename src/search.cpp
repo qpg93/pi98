@@ -152,9 +152,14 @@ private:
             line += std::count(text.begin() + at, text.begin() + hit, '\n');
             const std::size_t start = text.rfind('\n', hit) + 1;
             const std::size_t end = text.find('\n', hit);
+            const std::size_t length = (end == std::string::npos ? text.size() : end) - start;
+            if (length >= max_output - output_.size()) {
+                stopped_ = true;
+                break;
+            }
             std::ostringstream prefix;
             prefix << path << ':' << line << ':';
-            add(prefix.str() + text.substr(start, end - start));
+            add(prefix.str() + text.substr(start, length));
             if (end == std::string::npos)
                 break;
             at = end + 1;

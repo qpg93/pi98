@@ -29,7 +29,7 @@ public:
     void tick();
     void update(double tokens);
     void clear();
-    void track(const std::string& text);
+    void track(const std::string& text, bool displayed = true);
     void finish();
 private:
     Live(const Live&);

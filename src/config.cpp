@@ -282,6 +282,7 @@ Model load_model(const std::string& dir, const std::string& provider, const std:
     const object settings = read_settings(dir);
     const object providers = read_providers(dir);
     Model result;
+    result.verbose = false;
     const std::string default_provider = text_field(settings, "defaultProvider");
     result.provider = provider.empty() ? default_provider : provider;
     if (result.provider.empty() && providers.size() == 1)

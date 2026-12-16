@@ -20,6 +20,8 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98 --read-only                   # Lock out workspace mutations and commands
 ./pi98 --no-project                  # Keep tools but skip project integration
 ./pi98 -h                            # Same grouped reference as --help
+./pi98 -V                            # Print the version and exit
+./pi98 -v --no-tools "Say hello"     # Make a request with timing diagnostics
 ```
 
 In chat, type `/help` for commands and editor keys. Both help screens put each description on an indented line below its label and wrap the text for the terminal. To page the CLI reference, use `./pi98 --help | more`. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
@@ -215,6 +217,8 @@ A CentOS 6 user verified model replies, `/skills`, and `/quit` with the v0.1.0 r
 
 ### Diagnose and adjust network timeouts
 
+**Case matters:** `-V` / `--version` prints the version without loading configuration or contacting a provider. `-v` / `--verbose` runs normally and adds numeric request diagnostics to stderr, including request and captured byte counts, HTTP status, curl exit code and timing milestones when available. Captured bytes include the curl report and, for streaming, HTTP headers. This is not curl's verbose mode: it does not log headers, addresses, prompts, tool arguments or model content. Normal chat, tool notices and approvals can still contain sensitive information. Do not share a complete terminal recording without reviewing it.
+
 For a slow remote gateway, optionally set these fields on its provider in `models.json`:
 
 ```json
@@ -340,5 +344,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Terminal rendering and task feedback](docs/2026-12-16T173726Z-terminal-rendering-plan.md)
 - [Permission modes and trusted lookups](docs/2026-12-16T174207Z-permission-modes-plan.md)
 - [EL6 terminal compatibility](docs/2026-12-16T174435Z-el6-terminal-plan.md)
+- [Source review and offline performance comparison](docs/2026-12-16T175112Z-source-review-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

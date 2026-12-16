@@ -74,6 +74,7 @@ void print_help()
     h.item("--no-stream", "Wait for a single JSON reply instead of streaming.");
     h.item("--no-render", "Disable Markdown and code highlighting in color chat. NO_COLOR disables all styling.");
     h.item("--show-thinking", "Show provider-returned reasoning on stderr. Hidden by default.");
+    h.item("-v, --verbose", "Print HTTP status, byte counts and elapsed time on stderr. Never log request headers or content.");
     h.item("--usage", "Print reported token counts and context usage on stderr.");
     h.section("Workspace tools");
     h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
@@ -91,7 +92,7 @@ void print_help()
     h.section("Other options");
     h.item("--", "Treat remaining arguments as prompt text, even if they start with '-'.");
     h.item("-h, --help", "Show this help. Type /help in chat for commands and keys.");
-    h.item("--version", "Print the installed Pi98 version.");
+    h.item("-V, --version", "Print the installed Pi98 version.");
     h.section("Examples");
     std::cout << "  pi98 --check-config\n"
               << "  pi98 -c\n"

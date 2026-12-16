@@ -7,6 +7,7 @@ namespace pi98 {
 
 picojson::value message(const char* role, const std::string& text);
 double estimate_tokens(const std::string& text);
+void append_json(std::string& out, const picojson::array& items);
 unsigned int budget(unsigned int window);
 std::string meter(double count, unsigned int window, bool estimated);
 
@@ -28,12 +29,14 @@ private:
 };
 
 struct Conversation {
-    Conversation() : summarized(false) {}
+    Conversation() : summarized(false), history_bytes(0) {}
+    void swap(Conversation& other);
     picojson::array history;
     std::vector<std::string> prompts;
     UsageStats stats;
     void set_summary(const std::string& text);
     bool summarized;
+    std::size_t history_bytes; // Exact when known, zero after restore or compaction.
     std::size_t turns() const;
     bool needs_compaction(unsigned int window) const;
     void compact(const Model& model, bool stream, bool automatic, bool active = false);

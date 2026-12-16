@@ -89,6 +89,8 @@ std::string read_text(int fd, std::size_t limit, bool single_link)
     if (info.st_size > static_cast<off_t>(limit))
         throw std::runtime_error("File exceeds the size limit");
     std::string text;
+    if (info.st_size > 0)
+        text.reserve(static_cast<std::size_t>(info.st_size));
     char buffer[4096];
     for (;;) {
         const ssize_t count = read(fd, buffer, sizeof(buffer));

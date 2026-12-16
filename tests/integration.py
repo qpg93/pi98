@@ -135,7 +135,14 @@ def main():
             assert requests[-1][0] == '/v1/chat/completions'
             assert requests[-1][2]['model'] == 'first'
             assert requests[-1][1]['X-Test'] == 'provider'
-            failure = run('fail', status=1)
+            for flag in ('-v', '--verbose'):
+                logged = run(flag, 'private prompt')
+                assert logged.stdout == 'fixture answer\n'
+                assert '[request] buffered' in logged.stderr and '[response] HTTP 200' in logged.stderr
+                assert 'captured bytes:' in logged.stderr and 'first byte' in logged.stderr
+                for secret in ('private prompt', 'fixture answer', 'fixture-key', 'Authorization', base, 'quoted'):
+                    assert secret not in logged.stderr
+            failure = run('-v', 'fail', status=1)
             assert 'HTTP 401' in failure.stderr and 'private upstream' not in failure.stderr
             previous_count = len(requests)
             assert 'HTTP 307' in run('redirect', status=1).stderr

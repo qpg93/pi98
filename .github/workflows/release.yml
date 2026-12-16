@@ -83,6 +83,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **CLI and performance:** `-V` / `--version` prints the version. `-v` / `--verbose` adds HTTP, timing and byte-count diagnostics to stderr without dumping request or response content. Long conversations now avoid redundant JSON serialization and retain less wire data during streaming.
+
           **CentOS 6 and RHEL 6 terminals:** Run `./pi98 --check-terminal` before chat. Prefer a UTF-8 locale and matching GNOME Terminal encoding. Use `--plain` for cursor issues, `--ascii` for missing glyphs, or `--terminal-encoding GBK`, `GB2312` or `GB18030` for a matching legacy terminal. Pipes and sessions remain UTF-8.
 
           **Permissions:** `--read-only` locks out edits, writes, Bash and `/git`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.

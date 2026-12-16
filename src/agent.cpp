@@ -242,8 +242,6 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
     for (;;) {
         std::set<std::string> offered;
         const array tools = access ? advertise(automatic, offered, active && !active->name.empty(), access->read_only) : array();
-        const double input = estimate_tokens(value(history).serialize()) + estimate_tokens(value(tools).serialize());
-        output.begin(input);
         Reply reply;
         try {
             reply = complete(model, history, tools, stream ? &output : 0, stats != 0, &output);
@@ -273,8 +271,10 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
             validate_text(content.get<std::string>(), 4UL * 1024UL * 1024UL);
             assistant["content"] = content;
             history.push_back(value(assistant));
-            if (stats)
-                stats->estimate(input + estimate_tokens(content.get<std::string>()));
+            if (stats) {
+                stats->estimate(reply.input_estimate + estimate_tokens(content.get<std::string>()));
+                task.chat.history_bytes = reply.history_bytes + 1 + history.back().serialize().size();
+            }
             if (!task.steering.empty()) {
                 task.queue.push_front(task.steering);
                 task.steering.clear();
@@ -309,6 +309,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         if (task.repeats >= 3 && task.steering.empty())
             throw std::runtime_error("Stopped before a third identical tool batch; review the task");
         const bool redirect = !task.steering.empty();
+        const double correction = redirect ? estimate_tokens(task.steering) + 4 : 0;
         if (redirect) {
             std::size_t pos = history.size() - 1;
             while (pos && history[pos].get("role").get<std::string>() != "user")
@@ -321,6 +322,8 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         assistant["content"] = content.is<std::string>() ? content : value();
         assistant["tool_calls"] = value(replay);
         history.push_back(value(assistant));
+        const std::string encoded = history.back().serialize();
+        std::size_t bytes = reply.history_bytes + 1 + encoded.size();
         double added = 0;
         for (std::size_t i = 0; i < decoded.size(); ++i) {
             const Call& call = decoded[i];
@@ -330,6 +333,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
             if (redirect) {
                 result["content"] = value("Skipped: follow the user's updated request instead.");
                 history.push_back(value(result));
+                added += estimate_tokens(history.back().serialize());
                 continue;
             }
             ToolActivity activity(*access, call.name);
@@ -353,15 +357,25 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 if (access->details.size() > 8)
                     access->details.pop_front();
             }
-            added += estimate_tokens(value(result).serialize());
             history.push_back(value(result));
+            if (stats) {
+                const std::string row = history.back().serialize();
+                bytes += 1 + row.size();
+                added += estimate_tokens(row);
+            }
         }
         if (stats) {
-            const std::string transcript = value(history).serialize();
-            const double next = reply.usage.total >= 0 ? reply.usage.total + added :
-                estimate_tokens(transcript) + estimate_tokens(value(tools).serialize());
+            double next = (reply.usage.total >= 0 ? reply.usage.total :
+                reply.input_estimate + estimate_tokens(encoded)) + added;
+            if (redirect) {
+                // Steering also modified an earlier message; remeasure once.
+                std::string transcript;
+                append_json(transcript, history);
+                bytes = transcript.size();
+                next += correction;
+            }
             stats->estimate(next);
-            if (task.automatic && (next >= 0.8 * budget(model.context_window) || transcript.size() >= 768UL * 1024UL)) {
+            if (task.automatic && (next >= 0.8 * budget(model.context_window) || bytes >= 768UL * 1024UL)) {
                 std::cerr << "Next request: " << meter(next, model.context_window, true) << '\n';
                 try {
                     task.chat.compact(model, stream, true, true);

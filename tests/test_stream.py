@@ -83,6 +83,9 @@ class Endpoint(BaseHTTPRequestHandler):
         elif prompt == 'truncated':
             self.send_bytes(event(delta('Partial but not saved.')))
             return
+        elif prompt == 'long-wire':
+            for _ in range(80):
+                self.send_bytes(event(delta('x' * 2048)))
         elif prompt == 'malformed':
             self.send_bytes(b'data: PRIVATE invalid JSON\n\n')
         elif prompt == 'tool-frame':
@@ -233,6 +236,9 @@ def main():
             code, out, err = run(prompt)
             assert code == 1 and not out and expected in err and private not in err, (prompt, out, err)
             assert len(server.requests) == before + 1, 'The request was retried'
+        code, out, err = run('-v', 'long-wire')
+        assert code == 0 and out == b'x' * (80 * 2048) + b'\n'
+        assert b'HTTP 200' in err and b'long-wire' not in err and b'xxxx' not in err
         assert run('--no-stream', 'buffered') == (0, b'Buffered answer\n', b'')
         assert server.requests[-1]['stream'] is False
         before = len(server.requests)
