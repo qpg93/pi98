@@ -5,6 +5,8 @@
 
 namespace pi98 {
 
+void print_help();
+
 class Terminal {
 public:
     explicit Terminal(bool plain);

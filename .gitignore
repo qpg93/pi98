@@ -1,6 +1,7 @@
 /build/
 /dist/
 /.pi/
+.pi98-sessions/
 .env
 .env.*
 !.env.example

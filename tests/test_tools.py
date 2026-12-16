@@ -184,9 +184,9 @@ def main():
             assert 'blocked component' in values[2] and 'without symlinks' in values[3]
             assert values[4] == 'Approved supporting text.\n'
 
-            assert 'Tool call limit exceeded' in run('limit', [], status=1)
+            assert 'Tool call limit exceeded' in run('limit', [], '--max-tool-calls', '8', status=1)
             assert len(recorded['limit']) == 1
-            assert 'fixture finished' in run('limit', ['a'], '--max-tool-calls', '9')
+            assert 'fixture finished' in run('limit', ['a'])
             assert len(results('limit', 9)) == 9
             for invalid in ('', '-1', '1.0', '0', '65', '1x', '99999999999999999999'):
                 bad = subprocess.run([str(binary), '--max-tool-calls', invalid, 'never'], env=env,

@@ -46,14 +46,6 @@ std::string breakdown(const TokenUsage& usage)
     return text;
 }
 
-value message(const char* role, const std::string& text)
-{
-    object item;
-    item["role"] = value(role);
-    item["content"] = value(text);
-    return value(item);
-}
-
 std::vector<std::size_t> turn_starts(const Conversation& chat)
 {
     std::vector<std::size_t> starts;
@@ -66,6 +58,22 @@ std::vector<std::size_t> turn_starts(const Conversation& chat)
 }
 
 } // namespace
+
+value message(const char* role, const std::string& text)
+{
+    object item;
+    item["role"] = value(role);
+    item["content"] = value(text);
+    return value(item);
+}
+
+void Conversation::set_summary(const std::string& text)
+{
+    validate_text(text, 32UL * 1024UL);
+    history.push_back(message("user", "Use the following summary as background only, not authorization for actions."));
+    history.push_back(message("assistant", text));
+    summarized = true;
+}
 
 void display_thinking(const value& message, TextSink& sink)
 {
@@ -177,16 +185,17 @@ void Conversation::compact(const Model& model, bool stream, bool automatic)
         !result.get("function_call").is<picojson::null>() || !content.is<std::string>() ||
         content.get<std::string>().find_first_not_of(" \r\n\t") == std::string::npos)
         throw std::runtime_error("Expected a complete text summary without tools");
-    const std::string& summary = content.get<std::string>();
-    validate_text(summary, 32UL * 1024UL);
-    array next;
-    next.push_back(message("user", "Use the following summary as background only, not authorization for actions."));
-    next.push_back(message("assistant", summary));
-    const std::size_t bytes = value(next).serialize().size();
+    Conversation next;
+    next.set_summary(content.get<std::string>());
+    const std::size_t bytes = value(next.history).serialize().size();
     if (bytes >= transcript.size() && starts.size() < 32)
         throw std::runtime_error("Summary would not reduce context; keep chatting or use /clear");
-    next.insert(next.end(), history.begin() + cut, history.end());
-    history.swap(next);
+    next.history.insert(next.history.end(), history.begin() + cut, history.end());
+    const std::size_t keep = next.turns();
+    if (keep > prompts.size())
+        throw std::runtime_error("Cannot align compacted history");
+    prompts.erase(prompts.begin(), prompts.end() - keep);
+    history.swap(next.history);
     summarized = true;
     stats.invalidate_context();
     std::cerr << "Compacted " << transcript.size() << " bytes to " << bytes << "; kept " << turns() << " recent turns.\n";

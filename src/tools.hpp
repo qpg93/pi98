@@ -7,7 +7,7 @@
 namespace pi98 {
 
 struct ToolAccess {
-    ToolAccess() : allow_reads(false), color(false), limit(8) {}
+    ToolAccess() : allow_reads(false), color(false), limit(0) {}
     bool allow_reads;
     bool color;
     unsigned int limit;

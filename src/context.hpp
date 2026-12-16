@@ -5,6 +5,8 @@
 
 namespace pi98 {
 
+picojson::value message(const char* role, const std::string& text);
+
 class UsageStats {
 public:
     UsageStats();
@@ -22,7 +24,9 @@ private:
 struct Conversation {
     Conversation() : summarized(false) {}
     picojson::array history;
+    std::vector<std::string> prompts;
     UsageStats stats;
+    void set_summary(const std::string& text);
     bool summarized;
     std::size_t turns() const;
     bool needs_compaction(unsigned int window) const;

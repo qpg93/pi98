@@ -215,7 +215,11 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
     for (array::const_iterator it = tools.begin(); it != tools.end(); ++it)
         std::cout << ' ' << it->get("function").get("name").get<std::string>();
     std::cout << "\nNon-hidden workspace reads and searches: " << (access->allow_reads ? "auto" : "ask")
-              << "\nChanges, commands and skill access: ask\nTool call limit per turn: " << access->limit << '\n';
+              << "\nChanges, commands and skill access: ask\nTool call limit per turn: ";
+    if (access->limit)
+        std::cout << access->limit << '\n';
+    else
+        std::cout << "none (64 per response)\n";
 }
 
 std::string run_turn(const Model& model, array& history, ToolAccess* access,
@@ -250,7 +254,9 @@ std::string run_turn(const Model& model, array& history, ToolAccess* access,
         if (!access)
             throw std::runtime_error("The model requested tools, but tools are disabled");
         const array& batch = proposed.get<array>();
-        if (batch.size() > access->limit - count)
+        if (reply.finish_reason == "length")
+            throw std::runtime_error("Refusing a truncated tool batch");
+        if (batch.size() > max_tool_calls || (access->limit && batch.size() > access->limit - count))
             throw std::runtime_error("Tool call limit exceeded for this turn");
         count += batch.size();
         std::vector<Call> decoded;

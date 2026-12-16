@@ -245,15 +245,6 @@ void Terminal::welcome(const std::string& version) const
         std::cout << "Pi98 chat. Use /model to switch models, /skills to list skills, /clear to reset, and /quit to exit.\n";
 }
 
-void Terminal::help() const
-{
-    std::cout << "/model [provider] [id]   /tools   /skills   /skill:<name> [request]   /clear   /quit\n"
-              << "/thinking [on|off]   /usage   /compact (extra request)   /compact on|off (automatic)\n";
-    if (enabled_)
-        std::cout << "Enter send | Ctrl-J newline | Tab complete | Up/Down history | Left/Right move\n"
-                  << "Home/End jump | Ctrl-U/K erase before/after cursor | Ctrl-C clear | Ctrl-D exit if empty\n";
-}
-
 void Terminal::assistant() const
 {
     if (enabled_)

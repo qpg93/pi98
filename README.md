@@ -2,7 +2,23 @@
 
 A Pi-inspired coding CLI for legacy Linux, written in C++98. It targets machines where you must compile locally with GCC 4.4.7 and cannot install new tools.
 
-Pi98 supports streaming chat, local Agent Skills, and workspace tools with compatible model endpoints. It does not implement Pi's sessions or extensions.
+Pi98 supports streaming chat, local Agent Skills, workspace tools and private local sessions with OpenAI-compatible chat endpoints. It reads Pi's model configuration but does not share Pi's session format or extension runtime.
+
+[Build](#build-on-centos-6-from-one-file) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
+
+## Quick start
+
+With the executable on hand and a provider configured, start in your project directory. Replace `./pi98` with the path to your binary if needed.
+
+```sh
+./pi98 --check-config                # Local validation only
+./pi98                               # New interactive chat
+./pi98 -c                            # Continue the latest compatible chat
+./pi98 --no-session --no-tools       # No saved session or workspace tools
+./pi98 --help                        # All options, grouped by purpose
+```
+
+In chat, type `/help` for commands and editor keys. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
 
 ## Build on CentOS 6 from one file
 
@@ -65,6 +81,21 @@ Set the referenced environment variable in your shell without putting its value 
 ```
 
 The last command starts terminal chat; workspace tools are enabled by default in a terminal. Use `--no-tools` for a text-only endpoint, `/clear` to reset the conversation and read grant, and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
+
+### Local sessions
+
+Interactive chat saves a snapshot after each successful turn or manual compaction. Each new invocation starts fresh unless you ask to resume. To avoid reading or writing snapshots for an entire run, start `./pi98 --no-session`.
+
+| Action | Command |
+| --- | --- |
+| Continue the most recently updated compatible chat | `./pi98 -c` or `./pi98 --continue` |
+| List the 20 most recent compatible IDs, newest first | `/resume` |
+| Load a saved conversation without making a model request | `/resume <id>` |
+| Start fresh without deleting prior snapshots | `/new` or `/clear` |
+
+Snapshots live in `<agent-dir>/.pi98-sessions/` (normally `~/.pi/agent/.pi98-sessions/`). Directories are private (`0700`) and files are owner-only (`0600`). A session must match the workspace path and identity, provider, effective endpoint and resolved headers. Changing a credential can therefore hide previous sessions. Continuing creates a separate snapshot on the next save; the original is not overwritten.
+
+**These are plaintext files, not an encrypted vault.** They contain the original prompts, final answers and any compacted summary, which can themselves include sensitive information. Pi98 omits expanded skill instructions, intermediate tool calls and results, and separate thinking fields. Resume resets usage, active skill, input recall and approvals. It does not run commands or undo workspace changes. The next prompt sends the restored text to the selected endpoint. To remove snapshots, close Pi98 and delete the corresponding local JSON files.
 
 ### Terminal editor
 
@@ -162,7 +193,7 @@ Start Pi98 in the workspace directory. Terminal chat and terminal one-shot promp
 ./build/pi98 --no-tools
 ```
 
-Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. Set `--max-tool-calls N` to allow 1–64 calls per user turn (default 8). The limit covers all batches, including denied or unsuccessful calls. A batch that would exceed the remaining budget is rejected before it starts. The active history is limited to 32 user turns between compactions and a 1 MiB request; tool messages count toward the size but not the turn count.
+Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. By default, Pi98 keeps working through successive tool batches until the model answers, a request fails or you interrupt it. There is **no cumulative tool-call cap by default**. Long tasks may make many billable requests. Use `--max-tool-calls N` to impose a limit of 1–64 calls per prompt, including denied or unsuccessful calls. A batch that would exceed an explicit cap is rejected before it starts. Each individual model response is limited to 64 calls. The active history is limited to 32 user turns between compactions and a 1 MiB request; tool messages count toward the size but not the turn count.
 
 At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/clear`, a successful model selection or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
 
@@ -196,5 +227,6 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - [Workspace exploration and tool feedback](docs/2026-12-16T161540Z-workspace-exploration-plan.md)
 - [Thinking display, usage and compaction](docs/2026-12-16T163147Z-context-management-plan.md)
 - [Local sessions](docs/2026-12-16T164548Z-session-plan.md)
+- [Tool loop continuation](docs/2026-12-16T165139Z-tool-budget-continuation-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

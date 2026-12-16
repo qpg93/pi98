@@ -43,6 +43,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_terminal.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_search.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_context.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_sessions.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -77,9 +78,11 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          Interactive chat now saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
+
           `/thinking on` displays provider-returned reasoning separately. `/usage` reports token counts and the latest context snapshot. `/compact` summarizes older turns with the current model without tools. Automatic compaction may make an additional billable request; use `--no-auto-compact` or `/compact off` to disable it. For one-shot prompts, `--show-thinking` and `--usage` use stderr.
 
-          Pi98 offers native `ls`, `find` and literal `grep` for bounded workspace exploration without a shell. `/tools` shows available tools, read permissions and the per-turn budget. Use `--max-tool-calls N` to adjust the default of 8 (range 1-64). Tool results show status and elapsed time. Changes have a line diff with color in the inline editor and still need approval.
+          Pi98 offers native `ls`, `find` and literal `grep` for bounded workspace exploration without a shell. `/tools` shows available tools, read permissions and the per-turn budget. Tool calls now continue without a cumulative limit by default. Use `--max-tool-calls N` to set an explicit limit (1-64). Tool results show status and elapsed time. Changes have a line diff with color in the inline editor and still need approval.
 
           Interactive chat has a UTF-8 inline editor with a model and workspace status display, prompt history, arrow-key editing, multiline input and bracketed paste. Enter sends, Ctrl-J inserts a newline, Tab completes commands, and `/help` lists keys. Use `--plain` for the original line prompt. No new dependencies are required.
 

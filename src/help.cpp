@@ -1,0 +1,119 @@
+#include "terminal.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <sstream>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+namespace pi98 {
+namespace {
+
+// All help strings are ASCII. Keep labels on their own lines, and indent
+// every wrapped line of a description by the same number of columns.
+class Help {
+public:
+    Help() : width_(78)
+    {
+        struct winsize size;
+        if (isatty(STDOUT_FILENO) && ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col >= 24)
+            width_ = std::min<std::size_t>(width_, size.ws_col - 1);
+    }
+    void section(const char* title) const { std::cout << '\n' << title << "\n\n"; }
+    void item(const char* label, const char* description) const
+    {
+        std::cout << "  " << label << '\n';
+        paragraph(description, 6);
+    }
+    void paragraph(const char* text, std::size_t indent = 0) const
+    {
+        std::istringstream words(text);
+        std::string word, line;
+        const std::string margin(indent, ' ');
+        while (words >> word) {
+            if (!line.empty() && indent + line.size() + 1 + word.size() > width_) {
+                std::cout << margin << line << '\n';
+                line.clear();
+            }
+            if (!line.empty())
+                line += ' ';
+            line += word;
+        }
+        std::cout << margin << line << '\n';
+    }
+private:
+    std::size_t width_;
+};
+
+} // namespace
+
+void print_help()
+{
+    Help h;
+    std::cout << "Usage: pi98 [options] [--] [PROMPT...]\n"
+              << "       pi98 [options] --check-config\n"
+              << "       pi98 [options] --list-skills\n\n";
+    h.paragraph("Start in your project directory. Run pi98 for chat, pass a prompt for a single reply, or pipe text into stdin. Put options before the prompt.");
+    h.section("Chat and sessions");
+    h.item("-c, --continue", "Resume the latest compatible chat in this workspace. Interactive only.");
+    h.item("--no-session", "Do not read or save sessions. Interactive chat saves locally by default.");
+    h.item("--plain", "Use a simple line prompt without the inline editor or colors.");
+    h.item("--no-auto-compact", "Disable automatic summaries. Each summary makes an extra model request.");
+    h.section("Models and configuration");
+    h.item("--agent-dir DIR", "Read configuration and store sessions here. Defaults to PI_CODING_AGENT_DIR or ~/.pi/agent.");
+    h.item("--provider ID", "Select a provider from models.json.");
+    h.item("--model ID", "Override the default model for this run.");
+    h.item("--check-config", "Validate configuration and credentials without contacting a provider.");
+    h.section("Response display");
+    h.item("--stream", "Print text as it arrives (default). Requires an SSE endpoint.");
+    h.item("--no-stream", "Wait for a single JSON reply instead of streaming.");
+    h.item("--show-thinking", "Show provider-returned reasoning on stderr. Hidden by default.");
+    h.item("--usage", "Print reported token counts and context usage on stderr.");
+    h.section("Workspace tools");
+    h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
+    h.item("--no-tools", "Use text-only chat, even in a terminal.");
+    h.item("--max-tool-calls N", "Limit calls per prompt to N (1-64). No cumulative cap by default. Long tasks may make many paid requests.");
+    h.paragraph("Review changes and commands before approval. Bash is not sandboxed.", 2);
+    h.section("Skills");
+    h.item("--list-skills", "List discovered skills locally, without a model request.");
+    h.item("--skill PATH", "Send a skill directory's SKILL.md or a specified SKILL.md with a single prompt.");
+    h.item("--auto-skills", "Offer skill selection to the model. Requires tools.");
+    h.item("--project-skills", "Include skills from .pi/skills and .agents/skills in this workspace.");
+    h.section("Other options");
+    h.item("--", "Treat remaining arguments as prompt text, even if they start with '-'.");
+    h.item("-h, --help", "Show this help. Type /help in chat for commands and keys.");
+    h.item("--version", "Print the installed Pi98 version.");
+    h.section("Examples");
+    std::cout << "  pi98 --check-config\n"
+              << "  pi98 -c\n"
+              << "  pi98 --no-tools --usage \"Explain a Makefile target.\"\n"
+              << "  printf 'Summarize this log.' | pi98\n";
+}
+
+void Terminal::help() const
+{
+    Help h;
+    h.section("Conversation");
+    h.item("/new, /clear", "Start fresh. Saved sessions remain on disk.");
+    h.item("/resume [id]", "List recent sessions or load one by ID without contacting the model.");
+    h.item("/model [provider] [id]", "List models or select one. A change of destination clears the conversation.");
+    h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
+    h.item("/usage", "Show last-request and cumulative token counts.");
+    h.item("/compact", "Summarize older turns with the current model (one extra request).");
+    h.item("/compact on|off", "Enable or disable automatic summaries.");
+    h.section("Tools and skills");
+    h.item("/tools", "Show available tools, read permissions and the optional call limit.");
+    h.item("/skills", "List discovered skills locally.");
+    h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");
+    h.section("Controls");
+    h.item("/help", "Show this help.");
+    h.item("/quit", "Exit chat.");
+    if (enabled_) {
+        h.section("Editor keys");
+        h.paragraph("Enter: send | Ctrl-J: newline | Tab: complete | Up/Down: history", 2);
+        h.paragraph("Left/Right: move | Home/End: jump | Ctrl-U/K: erase before/after cursor", 2);
+        h.paragraph("Ctrl-C: clear draft or cancel reply | Ctrl-D: exit if empty", 2);
+    }
+}
+
+} // namespace pi98

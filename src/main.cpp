@@ -3,6 +3,7 @@
 #include "skills.hpp"
 #include "tools.hpp"
 #include "terminal.hpp"
+#include "sessions.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -11,33 +12,16 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.5.0"
+#define PI98_VERSION "0.6.0"
 #endif
 
 namespace {
 
 struct Options {
-    Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true) {}
-    bool stream, plain, thinking, usage, auto_compact;
+    Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true),
+                sessions(true), resume(false) {}
+    bool stream, plain, thinking, usage, auto_compact, sessions, resume;
 };
-
-void print_help()
-{
-    std::cout << "Usage: pi98 [--agent-dir DIR] [--provider ID] [--model ID] [--skill PATH] [--no-tools] [--no-stream] [--] [PROMPT...]\n"
-              << "       pi98 [options] --check-config | --list-skills\n"
-              << "       pi98 --help | --version\n"
-              << "Read Pi's models.json and settings.json from ~/.pi/agent.\n"
-              << "Without a prompt, start a terminal chat or read one prompt from stdin.\n"
-              << "In terminal chat, use /help for editor keys and commands.\n"
-              << "Use --plain to disable the inline editor and terminal styling.\n"
-              << "Text replies stream by default; use --no-stream for buffered replies.\n"
-              << "--show-thinking displays provider reasoning on stderr. --usage prints reported tokens.\n"
-              << "--no-auto-compact disables automatic summary requests in chat. See /compact and /usage.\n"
-              << "Workspace tools default on in a terminal; --no-tools disables them.\n"
-              << "--tools requires terminal input and stderr. --auto-skills offers skills in tool mode.\n"
-              << "--max-tool-calls N sets the per-turn tool budget (1-64, default 8). See /tools in chat.\n"
-              << "Use --project-skills to discover skills in the starting workspace.\n";
-}
 
 std::string agent_dir()
 {
@@ -48,14 +32,6 @@ std::string agent_dir()
     if (!home || !*home)
         throw std::runtime_error("HOME is unset; specify --agent-dir");
     return std::string(home) + "/.pi/agent";
-}
-
-picojson::value message(const std::string& role, const std::string& content)
-{
-    picojson::object item;
-    item["role"] = picojson::value(role);
-    item["content"] = picojson::value(content);
-    return picojson::value(item);
 }
 
 void print_fragment(const std::string& text, std::ostream& out = std::cout)
@@ -169,7 +145,8 @@ std::string model_label(const std::string& provider, const std::string& id)
 }
 
 void model_command(const std::string& args, const std::string& dir, pi98::Model& current,
-                   pi98::Conversation& conversation, pi98::Skill& active, pi98::ToolAccess* access, pi98::Terminal& ui)
+                   pi98::Conversation& conversation, pi98::Skill& active, pi98::ToolAccess* access,
+                   pi98::Terminal& ui, pi98::Sessions& sessions)
 {
     std::istringstream tokens(args);
     std::string first, second, extra;
@@ -201,6 +178,7 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
         std::cerr << "pi98: workspace read permission reset\n";
     }
     if (!same_route) {
+        sessions.detach();
         conversation = pi98::Conversation();
         active = pi98::Skill();
     }
@@ -217,7 +195,12 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
     picojson::array& history = conversation.history;
     pi98::Skill active;
     pi98::Terminal ui(options.plain);
+    pi98::Sessions sessions(dir, options.sessions);
+    if (options.resume)
+        sessions.resume(model, "", conversation);
     ui.welcome(PI98_VERSION);
+    if (options.sessions)
+        std::cerr << "pi98: local chat snapshots on (use --no-session to disable)\n";
     std::string line;
     while (ui.prompt(model, options.stream, access, conversation.stats, line)) {
         if (line == "/compact on" || line == "/compact off") {
@@ -249,7 +232,26 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         }
         if (line == "/quit")
             break;
-        if (line == "/clear") {
+        if (line == "/resume" || line.compare(0, 8, "/resume ") == 0) {
+            try {
+                if (line == "/resume") {
+                    sessions.list(model);
+                    continue;
+                }
+                if (line.size() == 8)
+                    throw std::runtime_error("Usage: /resume <id>");
+                sessions.resume(model, line.substr(8), conversation);
+                ui.clear_history();
+                active = pi98::Skill();
+                if (access)
+                    access->allow_reads = false;
+            } catch (const std::runtime_error& error) {
+                ui.error(error.what());
+            }
+            continue;
+        }
+        if (line == "/clear" || line == "/new") {
+            sessions.detach();
             ui.clear_history();
             if (access)
                 access->allow_reads = false;
@@ -261,7 +263,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             continue;
         if (line == "/model" || line.compare(0, 7, "/model ") == 0 || line.compare(0, 7, "/model\t") == 0) {
             try {
-                model_command(line.substr(6), dir, model, conversation, active, access, ui);
+                model_command(line.substr(6), dir, model, conversation, active, access, ui, sessions);
             } catch (const std::runtime_error& error) {
                 ui.error(std::string(error.what()) + " (model unchanged)");
             }
@@ -270,6 +272,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         try {
             if (line == "/compact") {
                 conversation.compact(model, options.stream, false);
+                sessions.save(model, conversation);
                 continue;
             }
             if (options.auto_compact && line != "/skills" && conversation.needs_compaction(model.context_window))
@@ -291,6 +294,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             }
             if (conversation.turns() >= 32)
                 throw std::runtime_error("Conversation limit reached; use /compact or /clear");
+            const std::string original = line;
             if (line.compare(0, 7, "/skill:") == 0) {
                 const std::size_t space = line.find_first_of(" \t", 7);
                 const std::string name = line.substr(7, space - 7);
@@ -298,10 +302,12 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 active = pi98::load_named_skill(skills, name);
                 line = use_skill(active, space == std::string::npos ? "" : line.substr(space + 1));
             }
-            history.push_back(message("user", line));
+            history.push_back(pi98::message("user", line));
             if (access)
                 access->color = ui.color();
             answer(model, conversation, options, access, automatic, active, &ui);
+            conversation.prompts.push_back(original);
+            sessions.save(model, conversation);
         } catch (const std::runtime_error& error) {
             if (access && history.size() > before + 1)
                 std::cerr << "pi98: earlier approved actions were not rolled back\n";
@@ -316,8 +322,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
 
 int main(int argc, char* argv[])
 {
-    if (argc == 2 && std::string(argv[1]) == "--help") {
-        print_help();
+    if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
+        pi98::print_help();
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--version") {
@@ -341,6 +347,10 @@ int main(int argc, char* argv[])
         const std::string arg = argv[i];
         if (!positional && arg == "--") {
             positional = true;
+        } else if (!positional && (arg == "-c" || arg == "--continue")) {
+            options.resume = true;
+        } else if (!positional && arg == "--no-session") {
+            options.sessions = false;
         } else if (!positional && arg == "--plain") {
             options.plain = true;
         } else if (!positional && arg == "--show-thinking") {
@@ -402,6 +412,10 @@ int main(int argc, char* argv[])
         return 2;
     }
     const bool terminal = isatty(STDIN_FILENO);
+    if (options.resume && (!terminal || !options.sessions || check || show_skills || has_prompt || !skill_path.empty())) {
+        std::cerr << "pi98: --continue requires interactive chat with sessions enabled; see --help\n";
+        return 2;
+    }
     const bool tools = force_tools || (!no_tools && terminal && isatty(STDOUT_FILENO) && isatty(STDERR_FILENO));
     if ((force_tools && no_tools) || (force_stream && no_stream)) {
         std::cerr << "pi98: conflicting tool or stream options; see --help\n";
@@ -455,7 +469,7 @@ int main(int argc, char* argv[])
         if (prompt.empty())
             throw std::runtime_error("Provide a nonempty prompt");
         pi98::Conversation conversation;
-        conversation.history.push_back(message("user", prompt));
+        conversation.history.push_back(pi98::message("user", prompt));
         answer(selected, conversation, options, access, automatic, active);
     } catch (const pi98::RequestCancelled& error) {
         std::cerr << "pi98: " << error.what() << '\n';

@@ -29,7 +29,7 @@ std::string relative_path(std::string path)
     for (;;) {
         const std::size_t slash = path.find('/', start);
         const std::string part = path.substr(start, slash - start);
-        if (part.empty() || part == "." || part == ".." || part == ".git" || part == ".pi" ||
+        if (part.empty() || part == "." || part == ".." || part == ".git" || part == ".pi" || part == ".pi98-sessions" ||
             part == ".env" || part.compare(0, 5, ".env.") == 0)
             throw std::runtime_error("File path contains a blocked component");
         if (slash == std::string::npos)
