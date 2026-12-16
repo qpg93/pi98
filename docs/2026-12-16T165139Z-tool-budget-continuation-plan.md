@@ -1,8 +1,9 @@
-# Interactive tool budget continuation (v0.6.0)
+# Tool loop continuation (v0.6.0)
 
-**Status:** Planned alongside local sessions.
+**Status:** Revised before implementation to follow the upstream Pi approach. Supersedes the proposed pause every eight calls.
 
-- Preserve the initial per-turn budget (`--max-tool-calls N`, default 8, range 1-64). One-shot runs still reject an over-budget batch before any of its actions.
-- In terminal chat, pause before a decoded batch would exceed the remaining budget. Show the spent and requested call counts. Ask whether to add another block for this turn only, large enough to cover the pending batch. Enter declines. No unattended extension, repeated model request, or partial batch execution.
-- Extending the budget is not approval for any tool. Keep all existing path, read grant, diff and Bash approval checks. Preserve pending call IDs and prior results on continuation. Never persist permission or budget increases.
-- Cover continuation and denial in streaming and buffered fixtures and document both behaviors in CLI help and README.
+[Pi's agent loop](https://github.com/earendil-works/pi/blob/71fd880db42492dbf6a583190a967e9af44976fe/packages/agent/src/agent-loop.ts#L245-L326) continues after tool results until the agent finishes, stops or is aborted. There is no fixed default cumulative call count in that loop.
+
+- Continue by default without a cumulative tool-call cap or periodic budget prompts. Preserve `--max-tool-calls N` as an explicit opt-in cap of 1-64 per user request. Report the actual policy via `/tools`, `--help` and the README.
+- Bound a single model response to 64 tool calls in both transport modes. Reject a truncated tool batch before dispatch. Keep read permissions, change and Bash approval, response and request sizes, timeouts and cancellation independent of the call count. Long runs can incur additional API costs.
+- Test more than eight calls across multiple batches without flags, explicit caps and incomplete calls. A tool request must never gain permission from a previous session or from generated text.
