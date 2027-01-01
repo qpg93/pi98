@@ -37,4 +37,13 @@ Run from the repository root:
 
 Use `make clean` before switching compilers. `make bundle VERSION=X.Y.Z` generates `dist/pi98-source.sh`. Check `.pi/local-deployment.md` if present before deploying; keep it untracked. Remove staging files after verification and preserve shared user configuration.
 
-Wait for GCC and Clang CI on the release commit before tagging. Verify the published source script and Linux executable archive against `SHA256SUMS`, then compare the source script with the deployed copy. Report the environments actually tested: modern CI and CentOS 7 do not prove CentOS 6 or RHEL 6 compatibility. Treat graphical GNOME Terminal font, IME, paste and character-width checks as separate from PTY tests. Keep network data, sessions and pipes UTF-8. Apply legacy character conversion at terminal boundaries only.
+### Publish GitHub Releases as needed
+
+- Unless the user asks to defer or skip publication, automatically publish each requested version and each completed, independently useful user-facing milestone. Do not wait for a separate release request or stop at a push to `main`. Group related commits into one release. Skip work in progress, plans, documentation-only changes, tests, CI maintenance and internal refactors unless explicitly requested.
+- Honor requested versions. Otherwise bump the minor version for new features and the patch version for fixes, compatibility or packaging corrections. Keep `PI98_VERSION` in `src/main.cpp`, `README.md` and the release notes in `.github/workflows/release.yml` consistent. Use `vX.Y.Z-rc.N` only for requested prereleases.
+- For each version, run the checks above, push the milestone and wait for **both GCC and Clang CI to pass on that exact commit**. Push an annotated `vX.Y.Z` tag pointing to that commit to trigger `.github/workflows/release.yml`. For multiple versions, publish oldest first, one tag push at a time. Never point all tags at the final commit, move an existing tag or duplicate a release.
+- Wait for publication, download both the source script and Linux executable archive, and verify them against the published `SHA256SUMS`. Compare the source script with the deployed copy when available. Confirm the newest stable version is GitHub's Latest. Report release links, verification results and any blockers. If a check fails, stop and report the affected version rather than claiming success.
+
+### Compatibility reporting
+
+Report the environments actually tested: modern CI and CentOS 7 do not prove CentOS 6 or RHEL 6 compatibility. Treat graphical GNOME Terminal font, IME, paste and character-width checks as separate from PTY tests. Keep network data, sessions and pipes UTF-8. Apply legacy character conversion at terminal boundaries only.
