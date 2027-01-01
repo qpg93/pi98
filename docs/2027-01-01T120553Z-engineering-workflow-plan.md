@@ -1,0 +1,15 @@
+# Engineering workflow roadmap: v0.14.1 to v0.18.0
+
+The v0.11-v0.14 workflow is shipped. The next acceptance test is a long, reviewable task: inspect a project without overflowing a request, change several files, diagnose a build, and continue from a visible plan. Each milestone must keep C++98, offline builds and explicit disclosure and action approvals.
+
+1. **v0.14.1 — recoverable limits.** Reject incomplete answers in SSE and buffered chat, without saving or replaying them. Keep oversized tool batches usable by reducing bulky result bodies, preserving complete call/result pairs, the current user request and action status. Cover three 50 KiB reads with a 32K window, 21 reads against the wire limit and a failed continuation after a change.
+2. **v0.15.0 — context management.** Budget reads before execution and share space among results. Prefer recent changes and necessary excerpts to duplicate pages. Add a local `/context` breakdown with clearly labeled estimates. Preserve paging, approval, opt-outs and normal small calls.
+3. **v0.16.0 — multi-file review.** Bound the in-memory journal by count and bytes. Group changes by task, show `/diff [path]`, support repeated `/undo`, `/checkpoint` and `/restore`. Check all targets for conflicts before restoring and recheck each before publication. Require review for each file. Never promise cross-file atomicity or shell rollback.
+4. **v0.17.0 — build diagnostics.** Retain several bounded command logs, parse file/line diagnostics, support `/errors`, log search, individually approved log excerpts and a user-controlled background build with timeout, cancellation and cleanup. Never start a command from stored data or follow paths from logs.
+5. **v0.18.0 — planning and tasks.** Introduce read-only `/plan`, structured tasks, progress, explicit approval to leave planning for execution, and inert task data across compaction, fork and resume. No grant, command or pending task is restored. Respect locked read-only and no-session modes.
+
+## Verification and release
+
+Use isolated synthetic loopback and PTY tests per milestone, grouped help and completion, README and release notes. Run `make`, smoke, integration and standalone source tests. Push separate commits, wait for green GCC and Clang CI for each exact SHA, then tag and verify the GitHub releases in order. Verify downloads against SHA256SUMS and compare the source with the tagged build. Keep deployment, EL6 and graphical-terminal checks separate. The next candidates after this tranche are narrower read grants (v0.19), compatibility and performance review (v0.20), then the v1.0 stability gate.
+
+## Results
