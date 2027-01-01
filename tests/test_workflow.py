@@ -214,6 +214,150 @@ def check_search(f):
         rules.unlink()
 
 
+def approved(term, prompt, marker):
+    term.send(prompt)
+    preview = term.expect(APPROVE)
+    assert marker in preview, preview
+    return term.command('y')
+
+
+def check_undo(f):
+    target = f.work / 'undo.cpp'
+    target.write_text('original\n')
+    target.chmod(0o740)
+    f.tool('modify', 'edit', path='undo.cpp', oldText='original', newText='updated')
+    f.tool('create', 'write', path='created.cpp', content='temporary source\n')
+    term = f.chat('--no-session')
+    try:
+        assert b'No file change' in term.command('/undo')
+        approved(term, 'modify', b'+ updated')
+        before = len(f.server.requests)
+        term.send('/undo')
+        preview = term.expect(APPROVE)
+        assert b'- updated' in preview and b'+ original' in preview
+        assert b'declined' in term.command('n') and target.read_text() == 'updated\n'
+        term.command('/permissions read-only')
+        assert b'blocked' in term.command('/undo')
+        term.command('/permissions normal')
+        assert b'Undid undo.cpp' in approved(term, '/undo', b'+ original')
+        assert target.read_text() == 'original\n' and target.stat().st_mode & 0o777 == 0o740
+        assert b'undid undo.cpp' in term.command('/changes')
+        assert b'No file change' in term.command('/undo') and len(f.server.requests) == before
+        approved(term, 'modify', b'Update undo.cpp')
+        term.send('/undo')
+        term.expect(APPROVE)
+        target.write_text('outside change')
+        assert b'changed after preview' in term.command('y')
+        assert b'file changed' in term.command('/undo') and target.read_text() == 'outside change'
+        approved(term, 'create', b'Create created.cpp')
+        created = f.work / 'created.cpp'
+        assert b'Undid' in approved(term, '/undo', b'delete created.cpp')
+        assert not created.exists() and b'No file change' in term.command('/undo')
+        approved(term, 'create', b'Create created.cpp')
+        term.send('/undo')
+        term.expect(APPROVE)
+        copy = f.work / 'replacement'
+        copy.write_bytes(created.read_bytes())
+        copy.replace(created)
+        assert b'changed after preview' in term.command('y') and created.exists()
+        created.unlink()
+        created.symlink_to(target)
+        assert b'symlinks' in term.command('/undo') and target.read_text() == 'outside change'
+        term.command('/clear')
+        assert b'No file change' in term.command('/undo')
+    finally:
+        term.close()
+
+
+def check_sessions(f):
+    (f.work / 'private.txt').write_text('PRIVATE_TOOL_BYTES')
+    f.tool('seed transcript', 'read', path='private.txt')
+    f.server.cases['follow up'] = []
+    term = f.chat()
+    try:
+        term.send('seed transcript')
+        term.expect(APPROVE)
+        term.command('a')
+        assert 'PRIVATE_TOOL_BYTES' in json.dumps(f.server.requests[-1])
+        before = len(f.server.requests)
+        assert b'nonempty' in term.command('/rename')
+        assert b'limit' in term.command('/rename ' + 'x' * 121)
+        named = term.command('/rename Original Project')
+        ident = named.split(b'Named ')[1].split(b':')[0].decode()
+        snapshot = next(f.agent.glob('.pi98-sessions/*/' + ident + '.json'))
+        data = snapshot.read_bytes()
+        assert json.loads(data)['title'] == 'Original Project' and b'PRIVATE_TOOL' not in data
+        assert ident.encode() in term.command('/sessions Original')
+        assert ident.encode() in term.command('/sessions transcript')
+        assert b'No matching' in term.command('/sessions PRIVATE_TOOL')
+        assert b'Forked' in term.command('/fork Side Branch')
+        assert b'searches: ask' in term.command('/tools') and b'No recent' in term.command('/details')
+        assert b'Side Branch' in term.command('/sessions Side') and len(f.server.requests) == before
+        term.command('follow up')
+        assert [m['role'] for m in f.server.requests[-1]['messages']] == ['user', 'assistant', 'user']
+        assert 'PRIVATE_TOOL_BYTES' not in json.dumps(f.server.requests[-1])
+        assert 'Side Branch' not in json.dumps(f.server.requests[-1])
+        assert snapshot.read_bytes() == data
+        before = len(f.server.requests)
+        assert b'Resumed' in term.command('/resume ' + ident)
+        assert b'Named' in term.command('/rename After Resume')
+        assert snapshot.read_bytes() == data
+        assert b'blocked' in term.command('/export .pi/escape.md')
+        assert b'blocked' in term.command('/export ../escape.md')
+        assert b'new-file.md' in term.command('/export notes.txt')
+        term.send('/export notes.md')
+        preview = term.expect(APPROVE)
+        assert b'After Resume' in preview and b'seed transcript' in preview and b'PRIVATE_TOOL' not in preview
+        assert b'declined' in term.command('n')
+        notes = f.work / 'notes.md'
+        assert not notes.exists()
+        term.send('/export notes.md')
+        term.expect(APPROVE)
+        notes.write_text('do not replace')
+        assert b'changed after preview' in term.command('y') and notes.read_text() == 'do not replace'
+        assert b'refusing to overwrite' in term.command('/export notes.md')
+        notes.unlink()
+        assert b'Exported' in approved(term, '/export notes.md', b'## Assistant')
+        assert notes.stat().st_mode & 0o777 == 0o600
+        assert '    Finished.' in notes.read_text() and 'PRIVATE_TOOL' not in notes.read_text()
+        approved(term, '/undo', b'delete notes.md')
+        assert not notes.exists() and len(f.server.requests) == before
+        # A restored prompt remains literal even when it looks like a file mention.
+        fake = snapshot.with_name('20000101T000000Z-000000000001.json')
+        large = json.loads(data)
+        large['turns'] = [{'user': '@private.txt', 'assistant': 'z' * 20000 + '\n# not a heading'}]
+        large['summary'] = 'Saved context'
+        fake.write_text(json.dumps(large))
+        fake.chmod(0o600)
+        term.command('/resume ' + fake.stem)
+        term.send('/export long.md')
+        first = term.expect(APPROVE)
+        assert b'More pages' in first and b'Saved context' in first and b'@private.txt' in first
+        assert b'PRIVATE_TOOL' not in first
+        term.send('y')
+        assert b'    # not a heading' in term.expect(APPROVE)
+        assert b'declined' in term.command('n') and not (f.work / 'long.md').exists()
+        large['title'] = 'BAD\x1b[2J'
+        fake.write_text(json.dumps(large))
+        assert b'Control characters' in term.command('/resume ' + fake.stem)
+        assert b'Skipped' in term.command('/sessions')
+        assert len(f.server.requests) == before
+    finally:
+        term.close()
+    for flag, marker in [('--read-only', b'blocked'), ('--no-tools', b'disabled'), ('--no-session', b'disabled')]:
+        term = f.chat(flag)
+        try:
+            assert marker in term.command('/export never.md')
+            if flag == '--no-session':
+                for cmd in ('/rename name', '/fork name', '/sessions'):
+                    assert marker in term.command(cmd)
+            else:
+                assert marker in term.command('/undo')
+        finally:
+            term.close()
+    assert not (f.work / 'never.md').exists()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fixture = Fixture(str(Path(sys.argv[1]).resolve()), Path(tmp))
@@ -221,6 +365,8 @@ def main():
             check_edits(fixture)
             check_commands(fixture)
             check_search(fixture)
+            check_undo(fixture)
+            check_sessions(fixture)
         finally:
             fixture.close()
     print('Coding workflow tests passed')

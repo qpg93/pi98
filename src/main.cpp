@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.13.0"
+#define PI98_VERSION "0.14.0"
 #endif
 
 namespace {
@@ -234,12 +234,15 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             }
             continue;
         }
-        if (line == "/log" || line.compare(0, 5, "/log ") == 0) {
+        const std::string command = !line.empty() && line[0] == '/' ? line.substr(0, line.find_first_of(" \t\r\n")) : "";
+        if (command == "/log") {
             pi98::show_log(access, line.size() > 5 ? line.substr(5) : "");
             continue;
         }
-        if (line == "/changes") {
-            if (!access || access->changes.empty())
+        if (command == "/changes") {
+            if (command != line)
+                ui.error("Usage: /changes");
+            else if (!access || access->changes.empty())
                 std::cout << "No recorded file changes.\n";
             else
                 for (std::size_t i = 0; i < access->changes.size(); ++i)
@@ -320,16 +323,46 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         }
         if (line == "/quit")
             break;
-        if (line == "/resume" || line.compare(0, 8, "/resume ") == 0) {
+        if (command == "/resume" || command == "/sessions" || command == "/rename" || command == "/fork" ||
+            command == "/export" || command == "/undo") {
             try {
+                const std::string arg = command.size() < line.size() ? line.substr(command.size() + 1) : "";
+                if (line.find_first_of("\r\n") != std::string::npos)
+                    throw std::runtime_error("Expected a single-line local command");
+                if (command == "/sessions") {
+                    sessions.search(model, arg);
+                    continue;
+                }
+                if (command == "/rename") {
+                    sessions.rename(model, conversation, arg);
+                    continue;
+                }
+                if (command == "/undo" || command == "/export") {
+                    if (!access)
+                        throw std::runtime_error("Workspace tools are disabled");
+                    if (access->read_only)
+                        throw std::runtime_error("Workspace changes blocked by read-only mode");
+                    if (command == "/export")
+                        pi98::export_file(*access, arg, sessions.markdown(conversation));
+                    else if (line == "/undo")
+                        pi98::undo_change(*access);
+                    else
+                        throw std::runtime_error("Usage: /undo");
+                    continue;
+                }
                 if (line == "/resume") {
                     sessions.list(model);
                     continue;
                 }
-                if (line.size() == 8)
+                if (command == "/fork")
+                    sessions.branch(model, conversation, arg);
+                else if (arg.empty())
                     throw std::runtime_error("Usage: /resume <id>");
-                sessions.resume(model, line.substr(8), conversation);
+                else
+                    sessions.resume(model, arg, conversation);
                 conversation.stats.estimate(pi98::estimate_tokens(picojson::value(conversation.history).serialize()));
+                task = pi98::Task();
+                suspended_skill = pi98::Skill();
                 ui.clear_history();
                 active = pi98::Skill();
                 if (access) {

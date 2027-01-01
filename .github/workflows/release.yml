@@ -88,6 +88,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Local history:** `/sessions [text]` finds recent compatible chats. `/rename` saves a title, `/fork` branches completed text and resets permissions, and `/export notes.md` reviews a new plaintext workspace file before writing. `/undo` reviews and reverses one unchanged Pi98 file save, never Bash effects. Undo data stays in memory only.
+
           **Project navigation:** Native searches support paging, file and directory filters and an optional workspace `.pi98ignore`. `grep` can enable extended regex and case folding. Tab tries fuzzy filename completion after direct prefix matches. Ignore rules are not access controls.
 
           **Build feedback:** `--bash-timeout N` sets the command ceiling (default 30 seconds). Bash shows bounded live progress unless `--no-live-output` is set. `/log` pages the last in-memory command log. Long output preserves both ends. Ctrl-C aborts the command group and task without sending partial output.
@@ -102,7 +104,7 @@ jobs:
 
           **CentOS 6 and RHEL 6 terminals:** Run `./pi98 --check-terminal` before chat. Prefer a UTF-8 locale and matching GNOME Terminal encoding. Use `--plain` for cursor issues, `--ascii` for missing glyphs, or `--terminal-encoding GBK`, `GB2312` or `GB18030` for a matching legacy terminal. Pipes and sessions remain UTF-8.
 
-          **Permissions:** `--read-only` locks out edits, writes, Bash and `/git`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
+          **Permissions:** `--read-only` locks out edits, writes, Bash, `/git`, `/undo` and `/export`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
 
           **Terminal feedback:** Color chat now highlights Markdown and fenced code as it arrives. Use `/render off` or `--no-render` to disable highlighting. `/details` shows up to eight local tool previews; `/details clear` forgets them. Model `cost.input` and `cost.output` rates enable cost estimates when complete usage is available.
 
@@ -112,7 +114,7 @@ jobs:
 
           **Help:** Use `pi98 -h` or `pi98 --help` for grouped options, indented descriptions and examples. `/help` lists commands and editor keys.
 
-          Interactive chat saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
+          Interactive chat saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only the optional local title, original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
 
           `/thinking on` displays provider-returned reasoning separately. `/usage` reports token counts and the latest context snapshot. `/compact` summarizes older turns with the current model without tools. Automatic compaction may make an additional billable request; use `--no-auto-compact` or `/compact off` to disable it. For one-shot prompts, `--show-thinking` and `--usage` use stderr.
 
@@ -132,7 +134,7 @@ jobs:
 
           Pi98 reads `models.json` and `settings.json` from `~/.pi/agent` and uses explicitly configured `openai-completions` endpoints. Pi OAuth and the built-in model catalog are not supported.
 
-          Enter `y` to approve once or press Enter to decline. At a read or search prompt, `a` allows eligible non-hidden workspace files, directory listings and search results to be sent to the model for this conversation. Paths and ranges remain visible. `/clear`, `/new`, resuming, selecting a model or exiting revokes this grant. Changes, commands and skill resources still require individual approval. Bash is not sandboxed.
+          Enter `y` to approve once or press Enter to decline. At a read or search prompt, `a` allows eligible non-hidden workspace files, directory listings and search results to be sent to the model for this conversation. Paths and ranges remain visible. `/clear`, `/new`, resuming, forking, selecting a model or exiting revokes this grant. Changes, commands and skill resources still require individual approval. Bash is not sandboxed.
 
           Run `./pi98 --list-skills` to discover local skills. Add `--auto-skills` to offer skill selection to the model. Tool mode requires a terminal and an endpoint that supports function calling.
 

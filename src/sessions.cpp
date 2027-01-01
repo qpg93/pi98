@@ -1,5 +1,6 @@
 #include "sessions.hpp"
 #include "local.hpp"
+#include "render.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -79,7 +80,7 @@ struct Entry {
     }
 };
 
-std::vector<Entry> recent(int dir)
+std::vector<Entry> recent(int dir, std::size_t limit = 20)
 {
     std::vector<Entry> entries;
     if (dir < 0)
@@ -100,21 +101,21 @@ std::vector<Entry> recent(int dir)
         entry.id = file.substr(0, 29);
         entry.modified = info.st_mtim;
         entries.push_back(entry);
-        if (entries.size() > 40) {
+        if (entries.size() > 2 * limit) {
             std::sort(entries.begin(), entries.end());
-            entries.resize(20);
+            entries.resize(limit);
         }
     }
     closedir(listing);
     std::sort(entries.begin(), entries.end());
-    if (entries.size() > 20)
-        entries.resize(20);
+    if (entries.size() > limit)
+        entries.resize(limit);
     return entries;
 }
 
 // Project completed turns onto user input and final text only. Do not persist
 // tool messages, expanded local instructions, request metadata or grants.
-std::string snapshot(const Conversation& chat, const std::string& scope)
+array completed_turns(const Conversation& chat)
 {
     array turns;
     for (std::size_t i = chat.summarized ? 2 : 0; i < chat.history.size(); ++i) {
@@ -129,15 +130,32 @@ std::string snapshot(const Conversation& chat, const std::string& scope)
     }
     if (turns.size() != chat.prompts.size())
         throw std::runtime_error("Session turn count mismatch");
+    return turns;
+}
+
+void validate_title(const std::string& title)
+{
+    validate_text(title, 120);
+    if (title.find_first_not_of(' ') == std::string::npos)
+        throw std::runtime_error("Expected a nonempty session name (up to 120 UTF-8 bytes)");
+    for (std::size_t i = 0; i < title.size(); ++i)
+        if (static_cast<unsigned char>(title[i]) < 32 || title[i] == 127)
+            throw std::runtime_error("Control characters are not allowed in session names");
+}
+
+value snapshot(const Conversation& chat, const std::string& scope, const std::string& title)
+{
     object result;
+    if (!title.empty()) {
+        validate_title(title);
+        result["title"] = value(title);
+    }
     result["version"] = value(1.0);
     result["scope"] = value(scope);
     if (chat.summarized)
         result["summary"] = chat.history[1].get("content");
-    result["turns"] = value(turns);
-    const std::string data = value(result).serialize();
-    validate_text(data, snapshot_limit);
-    return data;
+    result["turns"] = value(completed_turns(chat));
+    return value(result);
 }
 
 void publish(int dir, const std::string& id, const std::string& data, bool fresh)
@@ -182,6 +200,26 @@ const std::string& text(const value& item)
     return item.get<std::string>();
 }
 
+std::string title_of(const value& saved)
+{
+    if (saved.get("title").is<picojson::null>())
+        return "";
+    const std::string& title = text(saved.get("title"));
+    validate_title(title);
+    return title;
+}
+
+value load_saved(int dir, const std::string& id)
+{
+    if (!valid_id(id) || dir < 0)
+        throw std::runtime_error("Unknown session; use /resume to list sessions");
+    Fd file(openat(dir, (id + ".json").c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    struct stat info;
+    if (file.get() < 0 || fstat(file.get(), &info) != 0 || !safe_file(info))
+        throw std::runtime_error("Missing or unsafe session file");
+    return parse_json(read_text(file.get(), snapshot_limit, true), "session");
+}
+
 Conversation restore(const value& saved, const std::string& scope)
 {
     if (!saved.is<object>() || !saved.get("version").is<double>() || saved.get("version").get<double>() != 1 ||
@@ -203,6 +241,24 @@ Conversation restore(const value& saved, const std::string& scope)
     return chat;
 }
 
+// Indented Markdown code blocks keep conversation text literal, including
+// HTML, links, fences and apparent slash commands supplied by a provider.
+void section(std::string& output, const char* heading, const std::string& body)
+{
+    output += std::string("## ") + heading + "\n\n    ";
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        if (body[i] == '\n')
+            output += "\n    ";
+        else if ((static_cast<unsigned char>(body[i]) < 32 && body[i] != '\t') || body[i] == 127)
+            output += preview_line(body.substr(i, 1));
+        else
+            output += body[i];
+        if (output.size() > 1024UL * 1024UL)
+            throw std::runtime_error("Markdown export exceeds 1 MiB");
+    }
+    output += "\n\n";
+}
+
 } // namespace
 
 int Sessions::directory(const std::string& scope, bool create) const
@@ -216,16 +272,50 @@ int Sessions::directory(const std::string& scope, bool create) const
     return store.get() < 0 ? -1 : private_directory(store.get(), scope, create);
 }
 
+void Sessions::persist(const Model& model, const Conversation& chat, const std::string& title, Conversation* branch)
+{
+    if (!enabled_)
+        throw std::runtime_error("Session storage is disabled");
+    if (chat.history.empty())
+        throw std::runtime_error("No completed conversation to save");
+    const std::string scope = session_scope(model);
+    const value projected = snapshot(chat, scope, title);
+    const std::string data = projected.serialize();
+    validate_text(data, snapshot_limit);
+    Conversation next_chat;
+    if (branch)
+        next_chat = restore(projected, scope);
+    Fd dir(directory(scope, true));
+    const bool fresh = branch || id_.empty();
+    const std::string next = fresh ? new_id() : id_;
+    publish(dir.get(), next, data, fresh);
+    id_ = next;
+    title_ = title;
+    if (branch)
+        branch->swap(next_chat);
+}
+
+void Sessions::rename(const Model& model, const Conversation& chat, const std::string& name)
+{
+    validate_title(name);
+    persist(model, chat, name, 0);
+    std::cout << "Named " << id_ << ": ";
+    Renderer::plain(title_, std::cout);
+    std::cout << '\n';
+}
+
+void Sessions::branch(const Model& model, Conversation& chat, const std::string& name)
+{
+    persist(model, chat, name.empty() ? title_ : name, &chat);
+    std::cout << "Forked " << id_ << ". Only completed session text was copied. Permissions reset.\n";
+}
+
 void Sessions::save(const Model& model, const Conversation& chat)
 {
     if (!enabled_ || chat.history.empty())
         return;
     try {
-        const std::string scope = session_scope(model);
-        Fd dir(directory(scope, true));
-        const std::string next = id_.empty() ? new_id() : id_;
-        publish(dir.get(), next, snapshot(chat, scope), id_.empty());
-        id_ = next;
+        persist(model, chat, title_, 0);
     } catch (const std::runtime_error& error) {
         std::cerr << "pi98: session not saved: " << error.what() << '\n';
     }
@@ -244,6 +334,59 @@ void Sessions::list(const Model& model) const
         std::cout << (entries[i].id == id_ ? "* " : "  ") << entries[i].id << '\n';
 }
 
+void Sessions::search(const Model& model, const std::string& query) const
+{
+    validate_text(query, 256);
+    const std::string scope = session_scope(model);
+    Fd dir(directory(scope, false));
+    const std::vector<Entry> entries = recent(dir.get(), 100);
+    std::size_t shown = 0, skipped = 0;
+    for (std::size_t i = 0; i < entries.size() && shown < 20; ++i) {
+        try {
+            const std::string& id = entries[i].id;
+            const value saved = load_saved(dir.get(), id);
+            const Conversation chat = restore(saved, scope);
+            const std::string title = title_of(saved);
+            bool found = id.find(query) != std::string::npos || title.find(query) != std::string::npos;
+            for (std::size_t j = 0; !found && j < chat.prompts.size(); ++j)
+                found = chat.prompts[j].find(query) != std::string::npos;
+            if (!found)
+                continue;
+            std::cout << (id == id_ ? "* " : "  ") << id << " | " << chat.turns() << " turns | ";
+            Renderer::plain(title.empty() ? "(untitled)" : title, std::cout);
+            std::cout << '\n';
+            ++shown;
+        } catch (const std::runtime_error&) {
+            ++skipped;
+        }
+    }
+    if (!shown)
+        std::cout << "No matching sessions.\n";
+    else
+        std::cout << "Use /resume <id> to load a session.\n";
+    if (skipped)
+        std::cout << "Skipped " << skipped << " unreadable or incompatible snapshots.\n";
+}
+
+std::string Sessions::markdown(const Conversation& chat) const
+{
+    if (!enabled_)
+        throw std::runtime_error("Session storage is disabled");
+    if (chat.history.empty())
+        throw std::runtime_error("No completed conversation to export");
+    std::string result = "# Pi98 conversation\n\n";
+    if (!title_.empty())
+        section(result, "Title", title_);
+    if (chat.summarized)
+        section(result, "Summary", text(chat.history[1].get("content")));
+    const array turns = completed_turns(chat);
+    for (std::size_t i = 0; i < turns.size(); ++i) {
+        section(result, "User", text(turns[i].get("user")));
+        section(result, "Assistant", text(turns[i].get("assistant")));
+    }
+    return result;
+}
+
 void Sessions::resume(const Model& model, const std::string& requested, Conversation& chat)
 {
     const std::string scope = session_scope(model);
@@ -255,14 +398,12 @@ void Sessions::resume(const Model& model, const std::string& requested, Conversa
             throw std::runtime_error("No compatible sessions in this workspace");
         id = entries.front().id;
     }
-    if (!valid_id(id) || dir.get() < 0)
-        throw std::runtime_error("Unknown session; use /resume to list sessions");
-    Fd file(openat(dir.get(), (id + ".json").c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    struct stat info;
-    if (file.get() < 0 || fstat(file.get(), &info) != 0 || !safe_file(info))
-        throw std::runtime_error("Missing or unsafe session file");
-    chat = restore(parse_json(read_text(file.get(), snapshot_limit, true), "session"), scope);
-    detach();
+    const value saved = load_saved(dir.get(), id);
+    Conversation restored = restore(saved, scope);
+    const std::string title = title_of(saved);
+    chat.swap(restored);
+    id_.clear(); // First save after resume must not replace the source snapshot.
+    title_ = title;
     std::cout << "Resumed " << id << " (" << chat.turns() << " turns). Tool details and permissions were not restored.\n";
 }
 

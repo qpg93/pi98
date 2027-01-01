@@ -47,6 +47,13 @@ def check(binary, root, server):
     try:
         assert b'git:sample' in chat.ready()
         assert b'per turn: 2' in chat.enter(b'/tools')
+        assert b'No matching sessions' in chat.enter(b'/ses\t')
+        assert b'No recorded' in chat.enter(b'/cha\t')
+        assert b'No recent Bash log' in chat.enter(b'/lo\t')
+        assert b'No file change' in chat.enter(b'/un\t')
+        assert b'No completed' in chat.enter(b'/fo\t')
+        assert b'No completed' in chat.enter(b'/rena\t Test')
+        assert b'No completed' in chat.enter(b'/ex\t notes.md')
         chat.resize(24, 46)
         help_text = chat.enter(b'/help')
         assert b'/git\r\n      Review' in help_text
@@ -86,6 +93,9 @@ def check(binary, root, server):
         assert last().startswith('check @src/SignalManager.cpp') and 'FUZZY' in last() and 'IGNORED' not in last()
         chat.enter(b'mail person@example.com')
         assert last() == 'mail person@example.com'
+        name = u'\u4e2d\u6587'.encode('utf-8')
+        assert name in chat.enter(b'/rename ' + name)
+        assert name in chat.enter(b'/sessions')
         assert b'auto-read' in chat.enter(b'check @src/first @src/first')
         assert last().count('FIRST') == 1
         before = len(server.requests)

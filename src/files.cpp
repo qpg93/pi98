@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -100,7 +101,7 @@ public:
         throw std::runtime_error("Cannot create a private staging file");
     }
     ~StagedFile() { unlinkat(dir_, path_.c_str(), 0); }
-    void save(const std::string& text, mode_t mode)
+    void save(const std::string& text, mode_t mode, struct stat& saved)
     {
         for (std::size_t offset = 0; offset < text.size();) {
             const ssize_t n = write(fd_.get(), text.data() + offset, text.size() - offset);
@@ -110,7 +111,8 @@ public:
                 throw std::runtime_error("Could not stage the new file contents");
             offset += static_cast<std::size_t>(n);
         }
-        if (fchmod(fd_.get(), mode) != 0 || fsync(fd_.get()) != 0 || close(fd_.release()) != 0)
+        if (fchmod(fd_.get(), mode) != 0 || fsync(fd_.get()) != 0 || fstat(fd_.get(), &saved) != 0 ||
+            close(fd_.release()) != 0)
             throw std::runtime_error("Could not save the staged file");
     }
     const char* path() const { return path_.c_str(); }
@@ -185,26 +187,132 @@ std::size_t range_argument(const picojson::object& args, const char* key, std::s
     throw std::runtime_error(std::string(key) + " must be a positive integer no greater than 2147483647");
 }
 
-void save_change(const Target& target, const struct stat& original, bool existed,
-                 const std::string& old_text, const std::string& new_text)
+bool same_file(const struct stat& a, const struct stat& b)
 {
-    StagedFile staged(target.dir());
-    staged.save(new_text, existed ? original.st_mode & 0777 : 0600);
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode &&
+           a.st_uid == b.st_uid && a.st_gid == b.st_gid && a.st_size == b.st_size &&
+           a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
+}
+
+void recheck(const Target& target, const struct stat& original, bool existed, const std::string& old_text)
+{
     const Target live(target.path());
     struct stat current, parent, now;
     if (fstat(target.dir(), &parent) != 0 || fstat(live.dir(), &now) != 0 ||
         parent.st_dev != now.st_dev || parent.st_ino != now.st_ino ||
-        target.metadata(current) != existed || (existed &&
-        (current.st_dev != original.st_dev || current.st_ino != original.st_ino ||
-         current.st_mode != original.st_mode || target.read_file() != old_text)))
+        target.metadata(current) != existed || (existed && (!same_file(current, original) || target.read_file() != old_text)))
         throw std::runtime_error("File changed after preview; request a new edit");
+}
+
+void record(ToolAccess& access, const std::string& action, const std::string& path)
+{
+    access.project.status.clear();
+    access.changes.push_back(action + " " + preview_line(path));
+    if (access.changes.size() > 64)
+        access.changes.pop_front();
+}
+
+void save_change(const Target& target, const struct stat& original, bool existed,
+                 const std::string& old_text, const std::string& new_text, ToolAccess* access)
+{
+    recheck(target, original, existed, old_text);
+    StagedFile staged(target.dir());
+    struct stat saved;
+    staged.save(new_text, existed ? original.st_mode & 0777 : 0600, saved);
+    recheck(target, original, existed, old_text);
     const int result = existed ? renameat(target.dir(), staged.path(), target.dir(), target.name().c_str()) :
                                 linkat(target.dir(), staged.path(), target.dir(), target.name().c_str(), 0);
     if (result != 0)
         throw std::runtime_error("Could not publish the approved file");
+    if (access) {
+        access->undo.path = target.path();
+        access->undo.existed = existed;
+        access->undo.before = old_text;
+        access->undo.after = new_text;
+        access->undo.saved = saved;
+        record(*access, existed ? "updated" : "created", target.path());
+    }
+}
+
+// Exports can be longer than a model edit. Show every byte of the addition
+// (or inverse deletion) in bounded pages before staging anything.
+bool review_whole(const std::string& path, const std::string& text, bool removing)
+{
+    std::size_t start = 0;
+    do {
+        std::size_t count = std::min<std::size_t>(text.size() - start, 16384);
+        std::string page;
+        for (;;) {
+            page = preview_text(text.substr(start, count));
+            if (page.size() <= 16384)
+                break;
+            count /= 2;
+        }
+        std::ostringstream notice;
+        notice << (removing ? "Undo creation: delete " : "Export private chat to new file ") << preview_line(path)
+               << " (" << text.size() << " bytes). Nothing is sent to the model.\n"
+               << (removing ? "--- removed bytes" : "+++ added bytes") << " at offset " << start << " ---\n"
+               << page << "\n--- end preview ---\n";
+        start += count;
+        if (start < text.size())
+            notice << "More pages follow. All must be approved before any change.";
+        else
+            notice << (removing ? "Delete this file?" : "Save plaintext Markdown? Future workspace reads could disclose this sensitive file.");
+        if (!approve(notice.str(), 0))
+            return false;
+    } while (start < text.size());
+    return true;
 }
 
 } // namespace
+
+void export_file(ToolAccess& access, const std::string& path, const std::string& markdown)
+{
+    if (access.read_only)
+        throw std::runtime_error("Export blocked by read-only mode");
+    if (path.size() < 4 || path.substr(path.size() - 3) != ".md")
+        throw std::runtime_error("Usage: /export <new-file.md>");
+    validate_text(markdown, file_limit);
+    const Target target(path);
+    struct stat original;
+    if (target.metadata(original))
+        throw std::runtime_error("Export requires a new file; refusing to overwrite");
+    if (!review_whole(target.path(), markdown, false)) {
+        std::cout << "Export declined.\n";
+        return;
+    }
+    save_change(target, original, false, "", markdown, &access);
+    std::cout << "Exported " << preview_line(target.path()) << '\n';
+}
+
+void undo_change(ToolAccess& access)
+{
+    if (access.read_only)
+        throw std::runtime_error("Undo blocked by read-only mode");
+    Undo& undo = access.undo;
+    if (undo.path.empty())
+        throw std::runtime_error("No file change to undo in this chat");
+    const Target target(undo.path);
+    struct stat current;
+    if (!target.metadata(current) || !same_file(current, undo.saved) || target.read_file() != undo.after)
+        throw std::runtime_error("Cannot undo: file changed since the last save");
+    const bool approved = undo.existed ? approve("Undo update to " + preview_line(undo.path) + "\n" +
+        change_preview(undo.after, undo.before, access.color), 0) : review_whole(undo.path, undo.after, true);
+    if (!approved) {
+        std::cout << "Undo declined.\n";
+        return;
+    }
+    if (undo.existed) {
+        save_change(target, current, true, undo.after, undo.before, 0);
+    } else {
+        recheck(target, current, true, undo.after);
+        if (unlinkat(target.dir(), target.name().c_str(), 0) != 0)
+            throw std::runtime_error("Could not remove the approved file");
+    }
+    record(access, "undid", target.path());
+    undo = Undo();
+    std::cout << "Undid " << preview_line(target.path()) << ". Model history was not changed.\n";
+}
 
 std::string argument(const picojson::object& args, const char* key)
 {
@@ -251,11 +359,8 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
     }
     if (!activity.confirm((exists ? "Update " : "Create ") + shown_path + "\n" + change_preview(old_text, new_text, activity.access.color)))
         return "Denied by user; no file was written.";
-    save_change(target, original, exists, old_text, new_text);
+    save_change(target, original, exists, old_text, new_text, &activity.access);
     activity.summary = exists ? "updated" : "created";
-    activity.access.changes.push_back(activity.summary + " " + shown_path);
-    if (activity.access.changes.size() > 64)
-        activity.access.changes.pop_front();
     return "File saved: " + target.path();
 }
 

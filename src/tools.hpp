@@ -5,8 +5,16 @@
 #include "skills.hpp"
 #include "project.hpp"
 #include "live.hpp"
+#include <sys/stat.h>
 
 namespace pi98 {
+
+struct Undo {
+    Undo() : saved(), existed(false) {}
+    std::string path, before, after;
+    struct stat saved;
+    bool existed;
+};
 
 struct ToolAccess {
     ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0), bash_timeout(30) {}
@@ -19,8 +27,9 @@ struct ToolAccess {
     Project project;
     std::deque<std::string> details, changes;
     std::string log, log_status;
+    Undo undo;
     void clear_log() { log.clear(); log_status.clear(); }
-    void clear_local() { details.clear(); changes.clear(); clear_log(); }
+    void clear_local() { details.clear(); changes.clear(); clear_log(); undo = Undo(); }
 };
 
 struct ToolActivity {
@@ -40,6 +49,8 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
 void permission_command(ToolAccess* access, const std::string& line);
 std::string native_lookup(const std::string& name, ToolActivity& activity);
 std::string relative_path(std::string path);
+void undo_change(ToolAccess& access);
+void export_file(ToolAccess& access, const std::string& path, const std::string& markdown);
 std::string change_preview(const std::string& old_text, const std::string& new_text, bool color);
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
