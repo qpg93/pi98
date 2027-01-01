@@ -1,6 +1,7 @@
 #include "tools.hpp"
 #include "local.hpp"
 
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <set>
@@ -210,6 +211,44 @@ Call decode(const value& call, std::set<std::string>& used)
     return result;
 }
 
+// A summary is itself a request. If a whole batch would overflow it,
+// shrink result bodies locally first, retaining each call ID and outcome.
+bool fit_results(array& history, const array& tools, const Model& model, std::size_t& bytes, double& next)
+{
+    const double target = 0.75 * budget(model.context_window);
+    if (bytes < 704UL * 1024 && next < target && bytes < target)
+        return false;
+    std::string definitions;
+    append_json(definitions, tools);
+    const double overhead = estimate_tokens(definitions) + estimate_tokens(model.id) + 64;
+    bool changed = false;
+    for (std::size_t cap = 32768; ; cap /= 2) {
+        std::string wire;
+        append_json(wire, history);
+        const double estimate = estimate_tokens(wire) + overhead;
+        bytes = wire.size();
+        if (changed)
+            next = estimate;
+        if (!cap || (estimate < target && bytes + definitions.size() < 704UL * 1024))
+            break;
+        if (cap < 256)
+            break;
+        for (std::size_t i = 0; i < history.size(); ++i) {
+            if (history[i].get("role").get<std::string>() != "tool")
+                continue;
+            value& content = history[i].get<object>()["content"];
+            const std::string& old = content.get<std::string>();
+            if (old.size() <= cap)
+                continue;
+            const std::size_t end = old.rfind('\n', cap - 100);
+            const std::string prefix = end == std::string::npos ? "" : old.substr(0, end + 1);
+            content = value(prefix + "[Context limit: result shortened locally; request a narrower range if needed.]");
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 } // namespace
 
 ToolActivity::ToolActivity(ToolAccess& settings, const std::string& tool) :
@@ -302,6 +341,14 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         assistant["role"] = value("assistant");
         if (!proposed.is<picojson::null>() && !proposed.is<array>())
             throw std::runtime_error("Malformed tool_calls in model response");
+        if (!reply.finish_reason.empty() && reply.finish_reason != (calls ? "tool_calls" : "stop")) {
+            if (count && stats)
+                task.paused = true;
+            if (reply.finish_reason == "length")
+                throw std::runtime_error(calls ? "Refusing a truncated tool batch" :
+                    "Answer truncated by the model output limit (length); partial answer not saved");
+            throw std::runtime_error("Unexpected model finish reason; response not saved or executed");
+        }
         if (!calls) {
             if (!content.is<std::string>() || content.get<std::string>().empty())
                 throw std::runtime_error("Expected text at choices[0].message.content in the model response");
@@ -321,8 +368,6 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         if (!access)
             throw std::runtime_error("The model requested tools, but tools are disabled");
         const array& batch = proposed.get<array>();
-        if (reply.finish_reason == "length")
-            throw std::runtime_error("Refusing a truncated tool batch");
         if (batch.size() > max_tool_calls || (access->limit && batch.size() > access->limit - count))
             throw std::runtime_error("Tool call limit exceeded for this turn");
         count += batch.size();
@@ -403,16 +448,18 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 added += estimate_tokens(row);
             }
         }
+        double next = (reply.usage.total >= 0 ? reply.usage.total :
+            reply.input_estimate + estimate_tokens(encoded)) + added;
+        if (redirect || !stats) {
+            // Steering also modified an earlier message; remeasure once.
+            std::string transcript;
+            append_json(transcript, history);
+            bytes = transcript.size();
+            next += correction;
+        }
+        if (fit_results(history, tools, model, bytes, next))
+            std::cerr << "Context limit: shortened tool results before continuing. No tools repeated.\n";
         if (stats) {
-            double next = (reply.usage.total >= 0 ? reply.usage.total :
-                reply.input_estimate + estimate_tokens(encoded)) + added;
-            if (redirect) {
-                // Steering also modified an earlier message; remeasure once.
-                std::string transcript;
-                append_json(transcript, history);
-                bytes = transcript.size();
-                next += correction;
-            }
             stats->estimate(next);
             if (task.automatic && (next >= 0.8 * budget(model.context_window) || bytes >= 768UL * 1024UL)) {
                 std::cerr << "Next request: " << meter(next, model.context_window, true) << '\n';

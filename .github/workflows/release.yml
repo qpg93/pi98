@@ -51,6 +51,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_encoding.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_startup.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_workflow.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_engineering.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -88,6 +89,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Recovery:** Incomplete model answers no longer count as successful turns. Large tool result bodies may be shortened locally before a continuation or summary to avoid overflowing the request. No automatic retries.
+
           **Local history:** `/sessions [text]` finds recent compatible chats. `/rename` saves a title, `/fork` branches completed text and resets permissions, and `/export notes.md` reviews a new plaintext workspace file before writing. `/undo` reviews and reverses one unchanged Pi98 file save, never Bash effects. Undo data stays in memory only.
 
           **Project navigation:** Native searches support paging, file and directory filters and an optional workspace `.pi98ignore`. `grep` can enable extended regex and case folding. Tab tries fuzzy filename completion after direct prefix matches. Ignore rules are not access controls.

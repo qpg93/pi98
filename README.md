@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.14.0
+  ######   ##   #####    #####     Pi98 v0.14.1
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -184,7 +184,7 @@ Color chat highlights Markdown headings, emphasis, table separators, inline code
 
 Text replies stream by default in terminal chat and one-shot mode. The endpoint must support OpenAI-compatible SSE (`text/event-stream` and `[DONE]`). For endpoints that only return a single JSON response, run `./build/pi98 --no-stream`. Pi98 does not automatically replay the request if streaming fails.
 
-Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. Provider reasoning is hidden unless explicitly enabled. Tool arguments can arrive in fragments. Pi98 waits for a complete tool batch, `finish_reason: "tool_calls"`, `[DONE]` and a successful transfer before processing the calls. Cancelling a later request does not undo earlier actions.
+Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Partial replies from failed or cancelled requests are not added to the conversation. An explicit `length` finish reports a truncated answer; other unexpected finish reasons also fail the turn. Streamed text may already be visible. No incomplete answer is saved or retried. Provider reasoning is hidden unless explicitly enabled. Tool arguments can arrive in fragments. Pi98 waits for a complete tool batch, `finish_reason: "tool_calls"`, `[DONE]` and a successful transfer before processing the calls. Cancelling a later request does not undo earlier actions.
 
 ### Thinking, usage and context
 
@@ -194,7 +194,7 @@ Press Ctrl-C to cancel a streamed reply and return to the terminal prompt. Parti
 - Set `maxTokens` on the model or use `--max-tokens N` to cap each completion, including summaries. Pi98 reduces this cap to estimated remaining space when a window is configured. With no cap, it omits the field for provider defaults. The wire field is `max_tokens` unless provider or model `compat.maxTokensField` selects `max_completion_tokens` (model wins). Both CLI token limits accept 1–2147483647. Substitute values supported by your actual endpoint for the example above.
 - During requests the inline meter shows `ctx ~N` estimates (roughly one token per four ASCII bytes or per non-ASCII character), corrected by provider usage when available. It may hide when the line has no space. Usage reported by a provider may include hidden reasoning. Billing totals are separate and never filled in with estimates.
 - `/compact` makes an extra, potentially billable request to the current model without tools, replacing older complete turns with a summary. Up to two recent turns are kept intact when space permits. Summaries can lose details. No reasoning display or tool execution occurs in that request. A failed or cancelled summary leaves history intact and does not send a pending prompt.
-- Chat checks 80% after an answer and between complete tool batches, including estimated new tool results. It also checks 32 turns or 768 KiB of history before a new prompt. Mid-task summaries preserve the current request and replace prior batches with notes, not replayable calls. A summary can lose details and costs an extra request. It never runs mid-response. A large initial prompt or single batch can still exceed the model window or the 1 MiB request limit before compaction. Automatic compaction pauses on failure. Use `--no-auto-compact`, `/compact off` or `/compact on`. One-shot prompts never auto-compact.
+- Chat checks 80% after an answer and between complete tool batches, including estimated new tool results. It also checks 32 turns or 768 KiB of history before a new prompt. Mid-task summaries preserve the current request and replace prior batches with notes, not replayable calls. A summary can lose details and costs an extra request. It never runs mid-response. Before continuing, Pi98 can shorten large tool results locally, marking omissions and preserving call/result pairs. This safety limit also applies with automatic summaries off and makes no extra request. A large prompt, tool arguments or other irreducible history can still exceed the window or the 1 MiB request limit. Automatic compaction pauses on failure. Use `--no-auto-compact`, `/compact off` or `/compact on`. One-shot prompts never auto-compact.
 
 ### Control a running task
 

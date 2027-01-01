@@ -14,13 +14,13 @@ from test_search import APPROVE, SearchEndpoint, Server, results
 
 
 class Fixture:
-    def __init__(self, binary, root):
+    def __init__(self, binary, root, endpoint=SearchEndpoint):
         self.binary = binary
         self.work = root / 'work'
         self.agent = root / 'agent'
         self.work.mkdir()
         self.agent.mkdir()
-        self.server = Server(('127.0.0.1', 0), SearchEndpoint)
+        self.server = Server(('127.0.0.1', 0), endpoint)
         self.server.requests = []
         self.server.cases = {}
         self.worker = threading.Thread(target=self.server.serve_forever, daemon=True)
