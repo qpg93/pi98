@@ -30,6 +30,7 @@ private:
 // Open a path one component at a time. Never follow symlinks or '..'.
 int open_local(const std::string& path, int flags);
 std::string read_text(int fd, std::size_t limit, bool single_link);
+std::string read_line_range(int fd, std::size_t first, std::size_t last);
 bool same_file(const struct stat& a, const struct stat& b);
 bool same_read_version(const struct stat& a, const struct stat& b);
 struct LineIndex {

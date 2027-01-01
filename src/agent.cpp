@@ -93,6 +93,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     object toggle;
     toggle["type"] = value("boolean");
     search_options["regex"] = search_options["ignoreCase"] = value(toggle);
+    search_options["context"] = integer_property("Also send this many adjacent lines on each side (omit for none)", 10);
     tools.push_back(schema("grep", "Search UTF-8 files recursively. Default case-sensitive literal; set regex for extended regex (no counted repeats or backreferences), ignoreCase to fold case. Returns path:line:text.",
                            "pattern", 0, 0, search_options));
     if (!access.read_only) {

@@ -92,7 +92,7 @@ void Editor::complete()
     static const char* const commands[] = {"/help", "/startup", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
                                            "/thinking", "/usage", "/context", "/compact", "/new", "/resume", "/sessions", "/rename",
                                            "/fork", "/export", "/undo", "/diff", "/checkpoint", "/restore", "/git", "/tasks", "/continue", "/discard",
-                                           "/render", "/details", "/changes", "/changes send", "/log", "/log list", "/log find", "/log send", "/log clear",
+                                           "/render", "/details", "/changes", "/changes send", "/log", "/log list", "/log find", "/log tail", "/log around", "/log send", "/log clear",
                                            "/errors", "/build", "/build start", "/build cancel", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-read ", "/permissions allow-reads",
                                            "/permissions trust pwd", "/permissions trust date -u", "/permissions trust uname -s"};

@@ -39,6 +39,7 @@ def check(binary, root, server):
     put('src/.hidden', b'SECRET')
     put('bad', b'\0')
     put('huge', b'x' * 65537)
+    put('src/LargeTraceFile.txt', b'padding\n' * 10000 + b'TAIL_MARKER\n')
     os.symlink('src', os.path.join(root, 'link'))
     os.link(os.path.join(root, 'bad'), os.path.join(root, 'alias'))
     os.mkfifo(os.path.join(root, 'fifo'))
@@ -95,6 +96,10 @@ def check(binary, root, server):
         assert last().startswith('check @src/SignalManager.cpp') and 'FUZZY' in last() and 'IGNORED' not in last()
         chat.enter(b'check @tmrppsr\t')
         assert last().startswith('check @src/TimingReportParser.cpp') and 'SECOND_FUZZY' in last()
+        for prefix in (b'src/LargeTr', b'lrgtrcfl'):
+            chat.enter(b'check @' + prefix + b'\t#L10001')
+            assert last().startswith('check @src/LargeTraceFile.txt#L10001')
+            assert 'TAIL_MARKER' in last() and 'padding' not in last()
         chat.enter(b'mail person@example.com')
         assert last() == 'mail person@example.com'
         name = u'\u4e2d\u6587'.encode('utf-8')

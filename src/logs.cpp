@@ -2,6 +2,7 @@
 #include "local.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -30,23 +31,44 @@ bool diagnostic(const std::string& line)
     return end != std::string::npos && end > colon + 1 && line[end] == ':';
 }
 
-void matches(const CommandLog& log, const std::string& pattern)
+void show_lines(const CommandLog& log, const std::string& pattern, std::size_t center, std::size_t count)
 {
-    std::istringstream lines(log.text);
-    std::string line;
-    std::size_t found = 0, row = 0;
-    while (std::getline(lines, line)) {
-        ++row;
-        const std::size_t hit = pattern.empty() ? 0 : line.find(pattern);
-        if (hit == std::string::npos || (pattern.empty() && !diagnostic(line)))
+    const std::string& text = log.text;
+    const std::size_t marker = sizeof(log_omission) - 1;
+    const std::size_t head_end = log.tail_line ? (text.size() - marker) / 2 : text.size();
+    const std::size_t tail = log.tail_line ? head_end + marker : 0;
+    const std::size_t last = (log.tail_line ? log.tail_line : 1) +
+        std::count(text.begin() + tail, text.end(), '\n') - (text.empty() || text[text.size() - 1] == '\n');
+    if (center > last)
+        throw std::runtime_error("Log line out of range");
+    const std::size_t first = center ? (center > count ? center - count : 1) : (last > count ? last - count + 1 : 1);
+    const std::size_t end = center && last - center > count ? center + count : last;
+    std::size_t found = 0, row = 1;
+    if (log.tail_line)
+        std::cout << "[Middle omitted; edge lines can be partial. See /errors for captured diagnostics.]\n";
+    for (std::size_t at = 0; at < text.size(); ++row) {
+        if (at >= head_end && at < tail) {
+            at = tail;
+            row = log.tail_line;
+        }
+        const std::size_t next = text.find('\n', at);
+        const std::size_t start = at;
+        at = next == std::string::npos ? text.size() : next + 1;
+        // If the same long line spans the gap, tail should show only its end.
+        if (pattern.empty() && (row < first || row > end || (!center && start < tail && row == log.tail_line)))
             continue;
-        if (++found > 50) {
+        const std::string line = text.substr(start, next - start);
+        const std::size_t hit = line.find(pattern);
+        if (hit == std::string::npos)
+            continue;
+        if (++found > (pattern.empty() ? 100U : 50U)) {
             std::cout << "[More matches omitted.]\n";
             break;
         }
-        const std::size_t start = hit > 128 ? hit - 128 : 0;
-        std::cout << '#' << log.id << ':' << row << " | " << (start ? "..." : "")
-                  << preview_line(line.substr(start, 512)) << (line.size() > start + 512 ? "..." : "") << '\n';
+        const std::size_t pos = pattern.empty() && !center && line.size() > 512 ? line.size() - 512 :
+                                hit > 128 ? hit - 128 : 0;
+        std::cout << '#' << log.id << ':' << row << " | " << (pos ? "..." : "")
+                  << preview_line(line.substr(pos, 512)) << (line.size() > pos + 512 ? "..." : "") << '\n';
     }
     if (!found)
         std::cout << "No matching log lines.\n";
@@ -54,7 +76,58 @@ void matches(const CommandLog& log, const std::string& pattern)
 
 } // namespace
 
-void ToolAccess::add_log(const std::string& status, const std::string& text)
+// Scan before head/tail reduction. Bound both the unfinished line and the
+// number of candidates so a noisy build cannot grow memory without limit.
+void Diagnostics::append(const char* bytes, std::size_t size)
+{
+    while (size) {
+        const char* nl = static_cast<const char*>(std::memchr(bytes, '\n', size));
+        const std::size_t length = nl ? static_cast<std::size_t>(nl - bytes) : size;
+        pending_.append(bytes, std::min<std::size_t>(length, 513 - pending_.size()));
+        if (!nl)
+            break;
+        capture_line();
+        pending_.clear();
+        ++row_;
+        bytes = nl + 1;
+        size -= length + 1;
+    }
+}
+
+void Diagnostics::capture_line()
+{
+    if (pending_.empty())
+        return;
+    const bool error = pending_.find("error:") != std::string::npos || pending_.find("Error:") != std::string::npos ||
+        pending_.find("fatal:") != std::string::npos || pending_.find("Error-[") != std::string::npos ||
+        pending_.find("UVM_ERROR") != std::string::npos || pending_.find("UVM_FATAL") != std::string::npos;
+    if (!error && !diagnostic(pending_))
+        return;
+    std::vector<std::string>& lines = error ? errors_ : locations_;
+    if (lines.size() == 50) {
+        omitted_ = true;
+        return;
+    }
+    std::ostringstream item;
+    item << row_ << " | " << pending_.substr(0, 512) << (pending_.size() > 512 ? "..." : "") << '\n';
+    lines.push_back(item.str());
+}
+
+std::string Diagnostics::finish()
+{
+    capture_line();
+    std::string result;
+    for (std::size_t i = 0; i < errors_.size(); ++i)
+        result += errors_[i];
+    for (std::size_t i = 0; i < locations_.size() && i + errors_.size() < 50; ++i)
+        result += locations_[i];
+    if (omitted_ || errors_.size() + locations_.size() > 50)
+        result += "[More diagnostics omitted.]\n";
+    return result;
+}
+
+void ToolAccess::add_log(const std::string& status, const std::string& text,
+                         std::size_t tail_line, const std::string& diagnostics)
 {
     if (logs.size() == 4)
         logs.pop_front();
@@ -62,6 +135,8 @@ void ToolAccess::add_log(const std::string& status, const std::string& text)
     logs.back().id = ++log_id;
     logs.back().status = status;
     logs.back().text = text;
+    logs.back().tail_line = tail_line;
+    logs.back().diagnostics = diagnostics;
 }
 
 // Only an individually approved excerpt may leave this local command path.
@@ -96,13 +171,38 @@ std::string log_command(ToolAccess& access, const std::string& command, const st
     if (errors) {
         if (!option.empty())
             throw std::runtime_error("Usage: /errors [#ID]");
-        matches(*log, "");
+        std::istringstream lines(log->diagnostics);
+        std::string line;
+        while (std::getline(lines, line))
+            std::cout << '#' << log->id << ':' << preview_line(line) << '\n';
+        if (log->diagnostics.empty())
+            std::cout << "No matching log lines.\n";
+        return "";
+    }
+    if (option == "tail" || option.compare(0, 5, "tail ") == 0) {
+        const char* usage = "Usage: /log [#ID] tail N (1-100 lines)";
+        const std::size_t count = number(option.size() > 5 ? option.substr(5) : "", usage);
+        if (count > 100)
+            throw std::runtime_error(usage);
+        show_lines(*log, "", 0, count);
+        return "";
+    }
+    if (option == "around" || option.compare(0, 7, "around ") == 0) {
+        const char* usage = "Usage: /log [#ID] around LINE N (1-20 lines on each side)";
+        const std::size_t space = option.find(' ', 7);
+        if (space == std::string::npos)
+            throw std::runtime_error(usage);
+        const std::size_t center = number(option.substr(7, space - 7), usage);
+        const std::size_t count = number(option.substr(space + 1), usage);
+        if (count > 20)
+            throw std::runtime_error(usage);
+        show_lines(*log, "", center, count);
         return "";
     }
     if (option.compare(0, 5, "find ") == 0) {
         if (option.size() <= 5 || option.size() > 261)
             throw std::runtime_error("Usage: /log [#ID] find TEXT (1-256 bytes)");
-        matches(*log, option.substr(5));
+        show_lines(*log, option.substr(5), 0, 0);
         return "";
     }
     const bool send = option.compare(0, 5, "send ") == 0;

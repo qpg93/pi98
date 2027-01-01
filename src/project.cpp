@@ -50,25 +50,19 @@ std::size_t line_number(const std::string& text)
     return n;
 }
 
-std::string select_lines(const std::string& text, const std::string& range)
+std::string selected_text(const std::string& path, const std::string& range)
 {
-    if (range.empty())
-        return text;
+    Fd fd(open_local(path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+    if (range.empty()) {
+        struct stat info;
+        if (fd.get() >= 0 && !fstat(fd.get(), &info) && S_ISREG(info.st_mode) && info.st_size > static_cast<off_t>(text_limit))
+            throw std::runtime_error("File exceeds the size limit of 64 KiB; select lines with @path#L1-L20");
+        return read_text(fd.get(), text_limit, true);
+    }
     const std::size_t dash = range.find("-L");
     const std::size_t first = line_number(range.substr(2, dash - 2));
     const std::size_t last = dash == std::string::npos ? first : line_number(range.substr(dash + 2));
-    if (last < first)
-        throw std::runtime_error("Reversed attachment line range");
-    std::size_t start = 0, end = 0;
-    for (std::size_t n = 1; n <= last; ++n) {
-        if (end >= text.size())
-            throw std::runtime_error("Attachment line range extends beyond the file");
-        if (n == first)
-            start = end;
-        const std::size_t newline = text.find('\n', end);
-        end = newline == std::string::npos ? text.size() : newline + 1;
-    }
-    return text.substr(start, end - start);
+    return read_line_range(fd.get(), first, last);
 }
 
 // Never scan skill bodies, restored prompts, file contents or model output.
@@ -183,7 +177,7 @@ std::string Project::expand(const std::string& prompt, ReadGrants& grants)
         for (std::size_t i = 0; i < files.size(); ++i) {
             const Reference& file = files[i];
             targets.push_back(file.path);
-            const std::string text = select_lines(local_text(file.path, text_limit, false), file.range);
+            const std::string text = selected_text(file.path, file.range);
             const std::string block = attachment(file.path + file.range, text);
             notice << "\n  " << preview_line(file.path) << (file.range.empty() ? "" : " lines " + file.range)
                    << " (" << text.size() << " bytes, ~" << static_cast<std::size_t>(estimate_tokens(picojson::value(block).serialize()))
@@ -277,7 +271,7 @@ bool Project::complete_reference(std::string& draft, std::string& hint) const
             continue;
         if (S_ISDIR(info.st_mode))
             matches.push_back(name + "/");
-        else if (S_ISREG(info.st_mode) && info.st_nlink == 1 && info.st_size <= static_cast<off_t>(text_limit))
+        else if (S_ISREG(info.st_mode) && info.st_nlink == 1)
             matches.push_back(name);
     }
     if (matches.empty() && !base.empty() && base[0] != '.') {

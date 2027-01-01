@@ -18,9 +18,26 @@ struct Undo {
     bool existed;
 };
 
+const char log_omission[] = "\n[Output truncated: middle omitted.]\n";
+const std::size_t diagnostic_limit = 32UL * 1024UL;
+
+class Diagnostics {
+public:
+    Diagnostics() : row_(1), omitted_(false) {}
+    void append(const char* bytes, std::size_t size);
+    std::size_t row() const { return row_; }
+    std::string finish();
+private:
+    void capture_line();
+    std::string pending_;
+    std::vector<std::string> errors_, locations_;
+    std::size_t row_;
+    bool omitted_;
+};
+
 struct CommandLog {
-    std::size_t id;
-    std::string status, text;
+    std::size_t id, tail_line; // Original first tail row, zero for a complete log.
+    std::string status, text, diagnostics;
 };
 
 struct ToolAccess;
@@ -53,7 +70,8 @@ struct ToolAccess {
     BackgroundBuild build;
     std::deque<CommandLog> logs;
     std::size_t log_id;
-    void add_log(const std::string& status, const std::string& text);
+    void add_log(const std::string& status, const std::string& text,
+                 std::size_t tail_line, const std::string& diagnostics);
     std::deque<Undo> journal;
     std::size_t journal_bytes, group, checkpoint; // Checkpoint is one plus journal depth; zero means unset.
     void clear_local()

@@ -6,9 +6,9 @@ import subprocess
 import sys
 import tempfile
 
-from test_engineering import Gateway
+from test_engineering import Gateway, wait_build
 from test_search import APPROVE, results
-from test_workflow import Fixture
+from test_workflow import Fixture, approved
 
 
 def compaction(f):
@@ -225,6 +225,104 @@ def reversals(f):
         t.close()
 
 
+def file_ranges(f):
+    trace = f.work / 'sim output.log'
+    trace.write_bytes(b'not-selected\n' * 150000 + b'selected-a\r\nselected-b\nend-of-file')
+    (f.work / 'alias').symlink_to(trace)
+    (f.work / 'oversize').write_bytes(b'x' * 65536 + b'\ntail\n')
+    (f.work / 'invalid').write_bytes(b'x\n' * 40000 + b'\xff\n')
+    (f.work / 'linked').write_bytes(b'y\n' * 40000)
+    os.link(f.work / 'linked', f.work / 'other-link')
+    t = f.chat('--read-only', '--no-session')
+    try:
+        before = len(f.server.requests)
+        for ref in ('"sim output.log"', '"sim output.log"#L150004', 'alias#L1', 'linked#L1',
+                    'oversize#L1', 'invalid#L40001', '../outside#L1'):
+            assert b'pi98:' in t.command('bad @' + ref)
+        prompt = 'check @"sim output.log"#L150001-L150002'
+        t.send(prompt)
+        assert b'23 bytes' in t.expect(APPROVE)
+        assert b'prompt not sent' in t.command('n') and len(f.server.requests) == before
+        t.send(prompt)
+        t.expect(APPROVE)
+        assert b'Finished.' in t.command('f')
+        text = f.server.requests[-1]['messages'][-1]['content']
+        assert 'selected-a\r\nselected-b\n' in text and 'not-selected' not in text and 'end-of-file' not in text
+        assert b'auto-read' in t.command('last @"sim output.log"#L150003')
+        assert 'end-of-file' in f.server.requests[-1]['messages'][-1]['content']
+        assert b'Finished.' in approved(t, 'tail @oversize#L2', b'5 bytes')
+    finally:
+        t.close()
+
+
+def nearby(f):
+    (f.work / 'trace.txt').write_text('private before\nfirst\nHit A\ncenter\nHit B\nlast\nprivate after')
+    (f.work / 'wide').write_text('\u4e2d' * 20001 + 'needle' + '\u4e2d' * 1000 + '\n' + 'needle second')
+    page = {'pattern': 'Hit', 'path': 'trace.txt', 'context': 1, 'limit': 1}
+    f.server.cases['context'] = [[('grep', page), ('grep', dict(page, offset=2)),
+                                  ('grep', dict(page, regex=True, pattern='Hit B'))]]
+    f.tool('wide', 'grep', path='wide', pattern='needle', context=1)
+    f.tool('too much', 'grep', **dict(page, context=11))
+    f.tool('wrong tool', 'ls', context=1)
+    t = f.chat('--no-session')
+    try:
+        t.send('context')
+        assert b'1 surrounding line on each side' in t.expect(APPROVE)
+        assert b'Finished.' in t.command('t')
+        first, second, regex = results(f.server, 3)
+        assert '2- first\ntrace.txt:3:Hit A\n  4- center' in first and 'next offset: 2' in first
+        assert '4- center\ntrace.txt:5:Hit B\n  6- last' in second and regex == second
+        assert 'private' not in first + second
+        approved(t, 'wide', b'surrounding line')
+        wide = f.result()
+        assert '[long line truncated]' in wide and 'needle' in wide.splitlines()[0]
+        assert '[long context line omitted]' in wide and 'wide:2:needle second' in wide and len(wide.encode()) < 2048
+        for prompt in ('too much', 'wrong tool'):
+            assert b'Finished.' in t.command(prompt) and f.result().startswith('Error:')
+    finally:
+        t.close()
+
+
+def long_logs(f):
+    command = (r"printf 'start\n%0200000d\n' 1; printf 'part.cpp:42:3: error: middle-only\033[2J\n' ; "
+               r"printf '%0200000d\nnear\nlast\n' 2; exit 2")
+    f.tool('foreground', 'bash', command=command)
+    t = f.chat('--no-session', '--no-live-output')
+    try:
+        before = len(f.server.requests)
+        approved(t, '/build start ' + command, b'50 diagnostic previews')
+        assert b'local log truncated' in wait_build(t)
+        assert b'#1:3 | part.cpp:42:3: error: middle-only\\x1b[2J' in t.command('/errors')
+        assert b'No matching' in t.command('/log find middle-only')
+        tail = t.command('/log tail 2')
+        assert b'#1:5 | near' in tail and b'#1:6 | last' in tail and b'start' not in tail
+        assert b'#1:5 | near' in t.command('/log around 6 1')
+        assert b'#1:6 | last' in t.command('/log find last')
+        assert b'Middle omitted' in t.command('/log around 3 1')
+        for args in ('tail', 'tail 0', 'tail 101', 'around', 'around 1 21', 'around 1', 'around 2 -1'):
+            assert b'Usage:' in t.command('/log ' + args)
+        assert b'out of range' in t.command('/log around 7 1')
+        assert len(f.server.requests) == before
+        assert b'Finished.' in approved(t, 'foreground', b'50 diagnostic previews')
+        assert 'middle-only' not in f.result() and b'#2:3 | part.cpp' in t.command('/errors')
+        assert b'#1:6 | last' in t.command('/log #1 tail 1')
+        before = len(f.server.requests)
+        noisy = r"for i in {1..65}; do echo 'a.cpp:3: warning: noise'; done; printf 'UVM_ERROR synthetic'"
+        approved(t, '/build start ' + noisy, b'printf')
+        wait_build(t)
+        out = t.command('/errors')
+        assert b'#3:66 | UVM_ERROR' in out and out.count(b'warning:') == 49 and b'More diagnostics' in out
+        assert b'#3:65 | a.cpp:3:' in t.command('/log #3 around 66 1')
+        approved(t, "/build start printf '%0400000dend' 0", b'printf')
+        wait_build(t)
+        tail = t.command('/log tail 1')
+        assert tail.count(b'#4:1 |') == 1 and b'end' in tail
+        assert b'No recent' in t.command('/log clear') and b'No recent' in t.command('/errors')
+        assert len(f.server.requests) == before
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -234,6 +332,9 @@ def main():
             tool_quality(f)
             limits(f)
             reversals(f)
+            file_ranges(f)
+            nearby(f)
+            long_logs(f)
         finally:
             f.close()
     print('Task completion tests passed')

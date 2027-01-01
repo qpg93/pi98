@@ -71,6 +71,28 @@ private:
 
 } // namespace
 
+// Exact attachments, unlike tool pages, cannot silently stop at a byte cap.
+std::string read_line_range(int fd, std::size_t first, std::size_t last)
+{
+    struct stat before, after;
+    if (fd < 0 || fstat(fd, &before) || !S_ISREG(before.st_mode) || before.st_nlink != 1)
+        throw std::runtime_error("Expected a readable regular file without hard links");
+    if (!first || last < first || last > read_range_max)
+        throw std::runtime_error("Invalid attachment line range");
+    LineReader reader(fd, before.st_size, text_limit);
+    std::string text;
+    for (std::size_t line = 1; line <= last; ++line) {
+        if (!reader.available())
+            throw std::runtime_error("Attachment line range extends beyond the file");
+        if (!reader.take_line(line < first ? 0 : &text))
+            throw std::runtime_error("Selected lines exceed 64 KiB; choose a narrower range");
+    }
+    if (fstat(fd, &after) || !same_read_version(before, after))
+        throw std::runtime_error("File changed during attachment read; request it again");
+    validate_text(text, text_limit);
+    return text;
+}
+
 void LineIndex::remember(std::size_t line, off_t byte)
 {
     if (offsets.size() >= 256 && !offsets.count(line))

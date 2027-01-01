@@ -144,7 +144,7 @@ std::string pattern(const picojson::object& args, const char* key, bool basename
 }
 
 struct Query {
-    explicit Query(const std::string& name) : tool(name), limit(200), offset(1), regex(false), fold(false) {}
+    explicit Query(const std::string& name) : tool(name), limit(200), offset(1), context(0), regex(false), fold(false) {}
     void parse(const picojson::object& args)
     {
         if (tool != "ls")
@@ -161,6 +161,8 @@ struct Query {
                 include = pattern(args, "include", true);
             else if (key == "excludeDir")
                 exclude = pattern(args, "excludeDir", true);
+            else if (tool == "grep" && key == "context")
+                context = number(i->second, 10);
             else if (tool == "grep" && (key == "regex" || key == "ignoreCase") && i->second.is<bool>())
                 (key == "regex" ? regex : fold) = i->second.get<bool>();
             else
@@ -168,7 +170,7 @@ struct Query {
         }
     }
     std::string tool, needle, include, exclude;
-    std::size_t limit, offset;
+    std::size_t limit, offset, context;
     bool regex, fold;
 };
 
@@ -295,6 +297,49 @@ private:
         ++count_;
     }
 
+    // One block counts as one match for both limit and offset. Adjacent
+    // lines are never taken from another file or charged as extra matches.
+    std::string block(const std::string& path, const std::string& text, std::size_t line,
+                      std::size_t at, std::size_t length, std::size_t hit) const
+    {
+        std::ostringstream row;
+        row << path << ':' << line << ':';
+        if (!q_.regex && length + path.size() + 64 >= max_output) {
+            std::size_t first = hit - at > 384 ? hit - 384 : at;
+            std::size_t end = std::min(at + length, first + 1024);
+            while ((static_cast<unsigned char>(text[first]) & 0xc0) == 0x80)
+                ++first;
+            while (end < at + length && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
+                --end;
+            row << "[long line truncated] " << (first > at ? "..." : "") << text.substr(first, end - first)
+                << (end < at + length ? "..." : "");
+        } else {
+            row << text.substr(at, length);
+        }
+        if (!q_.context)
+            return row.str();
+        std::size_t start = at, n = line;
+        while (start && line - n < q_.context) {
+            start = start == 1 ? 0 : text.rfind('\n', start - 2) + 1;
+            --n;
+        }
+        std::ostringstream out;
+        for (; start < text.size() && n <= line + q_.context; ++n) {
+            const std::size_t end = text.find('\n', start);
+            const std::size_t size = (end == std::string::npos ? text.size() : end) - start;
+            if (n == line)
+                out << row.str();
+            else
+                out << "  " << n << "- " << (size > 1024 ? "[long context line omitted]" : text.substr(start, size));
+            if (end == std::string::npos || end + 1 == text.size() || n == line + q_.context)
+                break;
+            out << '\n';
+            start = end + 1;
+        }
+        const std::string result = out.str();
+        return result.size() < max_output ? result : row.str() + "\n[Context omitted: block too large]";
+    }
+
     void grep_file(int dir, const std::string& name, const std::string& path, const struct stat& info)
     {
         if (info.st_size < 0 || info.st_size > static_cast<off_t>(max_file)) {
@@ -337,8 +382,9 @@ private:
         std::size_t line = 1;
         for (std::size_t at = 0; !stopped_ && at < text.size(); ++line) {
             check_cancelled();
+            std::size_t hit = at;
             if (!q_.regex) {
-                const std::size_t hit = haystack.find(needle_, at);
+                hit = haystack.find(needle_, at);
                 if (hit == std::string::npos)
                     break;
                 line += std::count(text.begin() + at, text.begin() + hit, '\n');
@@ -346,15 +392,13 @@ private:
             }
             const std::size_t end = text.find('\n', at);
             const std::size_t length = (end == std::string::npos ? text.size() : end) - at;
-            if (length >= max_output) {
-                if (q_.regex)
-                    ++skipped_;
-                else
-                    stopped_ = true;
+            if (q_.regex && length >= max_output) {
+                ++skipped_;
             } else if (!q_.regex || expression_.test(text.substr(at, length))) {
-                std::ostringstream prefix;
-                prefix << path << ':' << line << ':';
-                add(prefix.str() + text.substr(at, length));
+                if (seen_ + 1 < q_.offset)
+                    ++seen_;
+                else
+                    add(block(path, text, line, at, length, hit));
             }
             if (end == std::string::npos)
                 break;
@@ -443,7 +487,7 @@ private:
                 if (q_.tool == "grep") {
                     grep_file(dir, name, child, info);
                 } else if (q_.tool == "complete") {
-                    if (info.st_size <= static_cast<off_t>(text_limit) && child.find('"') == std::string::npos &&
+                    if (child.find('"') == std::string::npos &&
                         subsequence(needle_, lower_ascii(name)) && suggestions_.size() < 8)
                         suggestions_.push_back(child);
                 } else if (q_.tool == "ls" || matches(needle_, name)) {
@@ -527,7 +571,11 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
     if (!query.exclude.empty()) notice << " exclude directories " << preview_line(query.exclude);
     if (!activity.access.project.ignore_rules.empty()) notice << " (.pi98ignore active)";
     notice << ": send up to " << query.limit << (name == "grep" ? " matching lines" : " paths")
-           << " starting at result " << query.offset << " to the model (non-hidden only).";
+           << " starting at result " << query.offset;
+    if (query.context)
+        notice << " plus up to " << query.context << " surrounding line" << (query.context == 1 ? "" : "s")
+               << " on each side per match";
+    notice << " to the model (non-hidden only).";
     const bool file = name == "grep" && path != "." && read_target_file(path);
     if (!activity.confirm(notice.str(), path, file))
         return "Denied by user; no search results were sent.";

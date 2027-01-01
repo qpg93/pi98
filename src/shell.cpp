@@ -151,9 +151,8 @@ public:
     {
         if (!truncated(limit))
             return data_;
-        const std::string marker = "\n[Output truncated: middle omitted.]\n";
-        const std::size_t keep = limit - marker.size();
-        return data_.substr(0, keep / 2) + marker + data_.substr(data_.size() - (keep - keep / 2));
+        const std::size_t keep = limit - (sizeof(log_omission) - 1);
+        return data_.substr(0, keep / 2) + log_omission + data_.substr(data_.size() - (keep - keep / 2));
     }
 private:
     std::string data_;
@@ -193,6 +192,7 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
 
     const bool live = !git && activity.access.live_output;
     Output captured(live);
+    Diagnostics diagnostics;
     unsigned int next_notice = 1;
     bool timed_out = false, cancelled = false;
     bool running = true;
@@ -228,6 +228,8 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
                 source.reset(-1);
                 drained = true;
             } else if (count > 0) {
+                if (!git)
+                    diagnostics.append(data, static_cast<std::size_t>(count));
                 captured.append(data, static_cast<std::size_t>(count), elapsed);
             } else if (errno != EAGAIN && errno != EINTR) {
                 throw std::runtime_error("Could not read command output");
@@ -270,8 +272,14 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
             throw std::runtime_error("Git status failed: " + activity.summary);
         return captured.empty() ? "clean" : "changes";
     }
-    activity.access.add_log(summary.str() + (captured.truncated(local_limit) ? " (local log truncated)" : ""),
-                            captured.excerpt(local_limit));
+    const std::string log = captured.excerpt(local_limit);
+    std::size_t tail_line = 0;
+    if (captured.truncated(local_limit)) {
+        const std::size_t keep = local_limit - (sizeof(log_omission) - 1);
+        tail_line = diagnostics.row() - std::count(log.begin() + local_limit - (keep - keep / 2), log.end(), '\n');
+    }
+    activity.access.add_log(summary.str() + (tail_line ? " (local log truncated)" : ""),
+                            log, tail_line, diagnostics.finish());
     if (interruption)
         throw RequestCancelled("Command interrupted; task cancelled. Partial output not sent. Use /log to inspect it.");
     return summary.str() + "\n" + preview_text(captured.excerpt(model_limit));
@@ -293,9 +301,12 @@ void supervise(int channel, const std::string& command, unsigned int timeout)
         ToolActivity activity(local, "build");
         capture(command, timeout, activity, false, channel);
         const CommandLog& log = local.logs.back();
-        result = log.status + "\n" + log.text;
+        // Length framing prevents command output from supplying control fields.
+        std::ostringstream header;
+        header << log.status << '\n' << log.tail_line << ' ' << log.diagnostics.size() << '\n';
+        result = header.str() + log.diagnostics + log.text;
     } catch (const std::runtime_error& error) {
-        result = preview_line(error.what()) + "\n";
+        result = preview_line(error.what()) + "\n0 0\n";
     }
     for (std::size_t offset = 0; offset < result.size();) {
         const ssize_t n = send(channel, result.data() + offset, result.size() - offset, MSG_NOSIGNAL);
@@ -341,7 +352,7 @@ void BackgroundBuild::collect(ToolAccess& access, bool cancel)
             continue;
         if (n == 0)
             break;
-        if (n < 0 || result.size() + n > local_limit + 1024) {
+        if (n < 0 || result.size() + n > local_limit + diagnostic_limit + 1024) {
             stop();
             throw std::runtime_error("Could not collect build output");
         }
@@ -351,7 +362,15 @@ void BackgroundBuild::collect(ToolAccess& access, bool cancel)
     const std::size_t split = result.find('\n');
     if (split == std::string::npos)
         throw std::runtime_error("Build supervisor exited without a result");
-    access.add_log("Background: " + preview_line(result.substr(0, split)), result.substr(split + 1));
+    const std::size_t end = result.find('\n', split + 1);
+    std::size_t tail_line, size;
+    std::istringstream header(result.substr(split + 1, end - split - 1));
+    if (end == std::string::npos || !(header >> tail_line >> size) || !header.eof() || size > diagnostic_limit ||
+        size > result.size() - end - 1 || result.size() - end - 1 - size > local_limit ||
+        (tail_line && result.size() - end - 1 - size != local_limit))
+        throw std::runtime_error("Incomplete build log");
+    access.add_log("Background: " + preview_line(result.substr(0, split)), result.substr(end + 1 + size),
+                   tail_line, result.substr(end + 1, size));
     access.project.status.clear();
     std::cout << "Build log #" << access.log_id << " | " << access.logs.back().status << '\n';
 }
@@ -377,7 +396,7 @@ void BackgroundBuild::command(ToolAccess& access, const std::string& arg)
     validate_text(command, 4096);
     std::ostringstream notice;
     notice << "Run this background Bash command (not sandboxed, " << access.bash_timeout
-           << " second limit)?\nLocal log only, up to 256 KiB. No automatic model request.\n--- command ---\n"
+           << " second limit)?\nLocal log only, up to 256 KiB plus 50 diagnostic previews. No automatic model request.\n--- command ---\n"
            << preview_text(command) << "\n--- end command ---";
     if (!approve(notice.str()))
         return;
@@ -410,7 +429,7 @@ std::string shell_tool(const std::string& command, unsigned int timeout, ToolAct
     std::ostringstream notice;
     notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
            << "and send up to 32 KiB of output (head and tail) to the model?\n"
-           << "Local log: up to 256 KiB in memory. Live preview: "
+           << "Local log: up to 256 KiB plus 50 diagnostic previews in memory. Live preview: "
            << (activity.access.live_output ? "first 4 KiB" : "off") << ".\n--- command ---\n"
            << preview_text(command) << "\n--- end command ---";
     if (!activity.confirm(notice.str()))
