@@ -428,5 +428,6 @@ The bundled [picojson](third_party/picojson/README.md) retains its own [BSD-2-Cl
 - [MIT licensing and distribution](docs/2026-12-16T180717Z-mit-license-plan.md)
 - [Coding workflow roadmap, v0.11-v0.14](docs/2027-01-01T031759Z-coding-workflow-plan.md)
 - [Engineering workflow roadmap, v0.14.1-v0.18](docs/2027-01-01T120553Z-engineering-workflow-plan.md)
+- [Reliability roadmap, v0.18.1-v0.20 and candidates to v1.0](docs/2027-01-01T124519Z-reliability-roadmap-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.

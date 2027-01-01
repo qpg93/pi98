@@ -1,0 +1,21 @@
+# Reliability roadmap after v0.18.0
+
+The v0.18.0 loopback baseline for a 32,000-token window and three 50 KiB files was inconsistent: paged tool reads used about 66%, but whole `@` attachments reached about 125% and were sent unless `maxTokens` was also set. A single `a` grant also covers unrelated non-hidden subtrees. Fix these user-facing boundaries before expanding the tool set. Keep strict C++98, standalone offline builds and normal conversation without Plan/Act modes.
+
+## Current tranche
+
+1. **v0.18.1 — request budgets.** Check the serialized request, including prompts, project text, skills, history and tool definitions, against a configured context window even with provider-default output. Leave reply space. Explain attachment costs and allow explicit line selection instead of silently clipping files. Preserve the separate 1 MiB wire bound, fallback estimates, explicit approvals, rollback and no automatic retries.
+2. **v0.19.0 — scoped read approvals.** Offer exact files, directory subtrees and current-task reads alongside one-off and conversation approvals. Share the decision across reads, searches and attachments. Display scope, require explicit terminal consent, support inspection and revocation, and never persist grants. Keep hidden paths, links, traversal, project settings, skills, changes and shell commands outside these grants.
+3. **v0.20.0 — large projects.** Benchmark real tool paths on synthetic files and trees before optimizing. Prioritize repeated deep reads, paged searches and completion. Bound memory, invalidate stale accelerators, preserve disclosure and cancellation, and compare returned bytes, work, latency and peak memory. Do not introduce a persistent index, daemon, network or extra runtime dependency.
+
+## Candidates after field feedback
+
+- **v0.21:** Improve tool selection, edit mismatch feedback and stale-result handling. Evaluate opt-in request and token budgets against complete tasks.
+- **v0.22:** Improve terminal history search, multiline paste, completion and compact review, keeping native scrollback and the plain fallback.
+- **v0.23:** Exercise reusable skills for review, debugging, legacy C++ and optional RTL or simulation workflows, not mandatory core modes.
+- **v0.24:** Consolidate local diagnostics and deployment guidance without revealing secrets or making network calls by default.
+- **v1.0 gate:** Require genuine CentOS 6 and RHEL 6 GCC 4.4.7 builds, system curl TLS and streaming checks, separate graphical terminal/IME checks, resource and recovery baselines, permission and session isolation, documented CLI/configuration/session compatibility and verified standalone releases. Begin target validation as soon as machines are available. Modern CI and CentOS 7 cannot substitute for it.
+
+## Verification and results
+
+For each milestone run offline smoke, loopback/PTY integration and standalone bundle checks. Verify the release commit with GCC and Clang CI before a separate annotated tag. Publish in order, verify checksums and compare the downloaded script with the tagged source. Record measured results and untested environments here.
