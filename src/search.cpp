@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
+#include <iostream>
 #include <regex.h>
+#include <signal.h>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -16,6 +18,39 @@ const std::size_t max_entries = 10000;
 const std::size_t max_file = 1024UL * 1024UL;
 const std::size_t max_scan = 16 * max_file;
 const std::size_t max_output = 32UL * 1024UL;
+
+volatile sig_atomic_t interrupted = 0;
+
+void interrupt_search(int) { interrupted = 1; }
+
+class SearchInterrupt {
+public:
+    SearchInterrupt()
+    {
+        interrupted = 0;
+        struct sigaction action;
+        action.sa_handler = interrupt_search;
+        action.sa_flags = 0;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGINT, &action, &previous_) != 0)
+            throw std::runtime_error("Cannot install search interruption handler");
+    }
+    ~SearchInterrupt()
+    {
+        sigaction(SIGINT, &previous_, 0);
+        interrupted = 0;
+    }
+private:
+    SearchInterrupt(const SearchInterrupt&);
+    SearchInterrupt& operator=(const SearchInterrupt&);
+    struct sigaction previous_;
+};
+
+void check_cancelled()
+{
+    if (interrupted)
+        throw RequestCancelled("Search interrupted; task cancelled. Partial results not sent.");
+}
 
 std::size_t next_char(const std::string& text, std::size_t at)
 {
@@ -171,10 +206,20 @@ class Search {
 public:
     Search(const Query& query, const Project& project) : q_(query), project_(project), expression_(query),
         needle_(query.fold ? lower_ascii(query.needle) : query.needle), entries_(0), scanned_(0),
-        seen_(0), count_(0), skipped_(0), stopped_(false), next_(0) {}
+        seen_(0), count_(0), skipped_(0), stopped_(false), next_(0), cache_(0) {}
 
-    void run(const std::string& path, bool file = false)
+    void run(const std::string& path, bool file = false, ReadCache* cache = 0)
     {
+        if (cache && q_.tool == "grep") {
+            cache_ = cache;
+            // Filters and traversal are always reevaluated; only the line
+            // matcher affects the number of hits in any individual file.
+            const std::string key = std::string(q_.regex ? "R" : "L") + (q_.fold ? "i" : "s") + q_.needle;
+            if (cache->grep_query != key) {
+                cache->grep_query = key;
+                cache->grep_counts.clear();
+            }
+        }
         if (path != ".") {
             for (std::size_t at = 0; at < path.size();) {
                 const std::size_t slash = path.find('/', at);
@@ -269,6 +314,17 @@ private:
             ++skipped_;
             return;
         }
+        // Always charge the logical scan budget and open the current path.
+        // Skip only entire, unchanged files preceding the requested page.
+        if (cache_ && seen_ < q_.offset) {
+            const std::map<std::string, MatchCount>::const_iterator item = cache_->grep_counts.find(path);
+            if (item != cache_->grep_counts.end() && item->second.hits < q_.offset - seen_ &&
+                same_read_version(item->second.version, current)) {
+                seen_ += item->second.hits;
+                return;
+            }
+        }
+        const std::size_t before = seen_, skipped = skipped_;
         std::string text;
         try {
             text = read_text(fd.get(), bytes, true);
@@ -280,6 +336,7 @@ private:
         const std::string& haystack = q_.fold && !q_.regex ? folded : text;
         std::size_t line = 1;
         for (std::size_t at = 0; !stopped_ && at < text.size(); ++line) {
+            check_cancelled();
             if (!q_.regex) {
                 const std::size_t hit = haystack.find(needle_, at);
                 if (hit == std::string::npos)
@@ -303,6 +360,15 @@ private:
                 break;
             at = end + 1;
         }
+        if (cache_ && !stopped_ && skipped == skipped_ &&
+            (cache_->grep_counts.size() < 512 || cache_->grep_counts.count(path))) {
+            struct stat after;
+            if (!fstat(fd.get(), &after) && same_read_version(current, after)) {
+                MatchCount& count = cache_->grep_counts[path];
+                count.version = current;
+                count.hits = seen_ - before;
+            }
+        }
     }
 
     void walk(Fd& fd, const std::string& path, unsigned int depth)
@@ -311,6 +377,7 @@ private:
         const int dir = dirfd(directory.get());
         std::vector<std::string> names;
         for (;;) {
+            check_cancelled();
             errno = 0;
             const struct dirent* entry = readdir(directory.get());
             if (!entry) {
@@ -326,11 +393,25 @@ private:
                 break;
             }
             ++entries_;
-            if (name[0] != '.')
-                names.push_back(name);
+            if (name[0] == '.')
+                continue;
+#ifdef DT_REG
+            // A known nonmatching regular file cannot contain descendants.
+            // Unknown types, directories and all candidates still use fstatat.
+            if (q_.tool == "complete" && entry->d_type == DT_REG && !subsequence(needle_, lower_ascii(name))) {
+                try {
+                    relative_path(path == "." ? name : path + '/' + name);
+                } catch (const std::runtime_error&) {
+                    ++skipped_;
+                }
+                continue;
+            }
+#endif
+            names.push_back(name);
         }
         std::sort(names.begin(), names.end());
         for (std::size_t i = 0; i < names.size() && !stopped_; ++i) {
+            check_cancelled();
             const std::string& name = names[i];
             const std::string child = path == "." ? name : path + '/' + name;
             try {
@@ -380,6 +461,7 @@ private:
     std::size_t entries_, scanned_, seen_, count_, skipped_;
     bool stopped_;
     std::size_t next_;
+    ReadCache* cache_;
 };
 
 } // namespace
@@ -449,8 +531,19 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
     const bool file = name == "grep" && path != "." && read_target_file(path);
     if (!activity.confirm(notice.str(), path, file))
         return "Denied by user; no search results were sent.";
-    search.run(path, file);
-    return search.result(activity);
+    const SearchInterrupt signals;
+    std::cerr << "[running] " << name << " | Ctrl-C cancels the task.\n";
+    try {
+        search.run(path, file, activity.cache);
+    } catch (const std::runtime_error&) {
+        // An interrupted directory open can fail before the next loop check.
+        // Never turn that cancellation into a tool error and run later calls.
+        check_cancelled();
+        throw;
+    }
+    const std::string result = search.result(activity);
+    check_cancelled();
+    return result;
 }
 
 } // namespace pi98

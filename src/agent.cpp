@@ -234,18 +234,16 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
     std::string definitions;
     append_json(definitions, tools);
     const double overhead = estimate_tokens(definitions) + estimate_tokens(model.id) + 64;
+    std::string wire;
+    append_json(wire, history);
+    double remaining = estimate_tokens(wire) + overhead;
+    bytes = wire.size();
     bool changed = false;
-    for (std::size_t cap = 32768; ; cap /= 2) {
-        std::string wire;
-        append_json(wire, history);
-        const double estimate = estimate_tokens(wire) + overhead;
-        bytes = wire.size();
-        if (changed)
-            next = estimate;
-        if ((estimate < target && bytes + definitions.size() < 704UL * 1024) || cap < 256)
+    // Only the serialized content values change. Update their costs instead
+    // of serializing the complete history again for every smaller cap.
+    for (std::size_t cap = 32768; cap >= 256; cap /= 2) {
+        if (remaining < target && bytes + definitions.size() < 704UL * 1024)
             break;
-        double remaining = estimate;
-        std::size_t size = bytes + definitions.size();
         for (std::size_t i = 0; i < history.size(); ++i) {
             if (history[i].get("role").get<std::string>() != "tool")
                 continue;
@@ -259,9 +257,10 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
             content = value(prefix + "[Context limit: result shortened locally; request a narrower range if needed.]");
             const std::string after = content.serialize();
             remaining -= estimate_tokens(before) - estimate_tokens(after);
-            size = size - before.size() + after.size();
+            bytes = bytes - before.size() + after.size();
+            next = remaining;
             changed = true;
-            if (remaining < target && size < 704UL * 1024)
+            if (remaining < target && bytes + definitions.size() < 704UL * 1024)
                 break; // Prefer the newest results when older ones free enough space.
         }
     }
@@ -271,7 +270,7 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
 } // namespace
 
 ToolActivity::ToolActivity(ToolAccess& settings, const std::string& tool) :
-    access(settings), task(0), page_bytes(read_page_bytes), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
+    access(settings), cache(0), page_bytes(read_page_bytes), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
 
 bool ToolActivity::confirm(const std::string& preview, const std::string& read_path, bool file)
 {
@@ -279,7 +278,7 @@ bool ToolActivity::confirm(const std::string& preview, const std::string& read_p
     denied = read_path.empty() ? !approve(preview) :
         !access.grants.confirm(preview, std::vector<std::string>(1, read_path), file);
     started += clock_seconds() - before; // Exclude time spent waiting for the user.
-    if (!denied && (label == "bash" || label == "find" || label == "grep"))
+    if (!denied && label == "bash")
         std::cerr << "[running] " << label << '\n';
     return !denied;
 }
@@ -322,6 +321,7 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
         std::cout << access->limit << '\n';
     else
         std::cout << "none (64 per response)\n";
+    std::cout << "Task read cache: " << (access->cache_reads ? "on" : "off") << '\n';
     if (!access->project.ignore_rules.empty())
         std::cout << ".pi98ignore: " << access->project.ignore_rules.size() << " rules for search and completion\n";
     if (!access->read_only)
@@ -440,7 +440,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 continue;
             }
             ToolActivity activity(*access, call.name);
-            activity.task = &task;
+            activity.cache = access->cache_reads ? &task.cache : 0;
             activity.page_bytes = page_budget(model, baseline + added, bytes, decoded.size() - i);
             try {
                 if (call.args.size() > 6 * text_limit + 4096)
@@ -479,7 +479,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
             next += correction;
         }
         if (fit_results(history, tools, model, bytes, next)) {
-            task.reads.clear();
+            task.cache.pages.clear();
             std::cerr << "Context limit: shortened tool results before continuing. No tools repeated.\n";
         }
         if (stats) {
@@ -488,7 +488,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 std::cerr << "Next request: " << meter(next, model.context_window, true) << '\n';
                 try {
                     task.chat.compact(model, stream, true, true);
-                    task.reads.clear();
+                    task.cache.pages.clear();
                 } catch (const std::runtime_error&) {
                     task.paused = true;
                     task.automatic = false;

@@ -187,13 +187,6 @@ std::size_t range_argument(const picojson::object& args, const char* key, std::s
     throw std::runtime_error(std::string(key) + " must be a positive integer no greater than 2147483647");
 }
 
-bool same_file(const struct stat& a, const struct stat& b)
-{
-    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode &&
-           a.st_uid == b.st_uid && a.st_gid == b.st_gid && a.st_size == b.st_size &&
-           a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
-}
-
 void recheck(const Target& target, const struct stat& original, bool existed, const std::string& old_text)
 {
     const Target live(target.path());
@@ -451,24 +444,33 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         if (!activity.confirm(notice.str(), hidden ? "" : target.path()))
             return "Denied by user; no file contents were sent.";
         struct stat checked;
-        if (fstat(file.get(), &checked) != 0 || !same_file(current, checked) || checked.st_nlink != 1)
+        if (fstat(file.get(), &checked) != 0 || !same_read_version(current, checked))
             throw std::runtime_error("File changed before reading; request it again");
         std::ostringstream key;
         key << offset << ':' << limit << ':' << target.path();
         // Consult only after the normal disclosure approval. No file body or
         // permission is cached and the caller clears stamps on compaction.
-        if (activity.task) {
-            const std::map<std::string, struct stat>& reads = activity.task->reads;
+        LineIndex* index = 0;
+        if (activity.cache) {
+            std::map<std::string, LineIndex>& indexes = activity.cache->indexes;
+            if (indexes.size() < 8 || indexes.count(target.path()))
+                index = &indexes[target.path()];
+            const std::map<std::string, struct stat>& reads = activity.cache->pages;
             const std::map<std::string, struct stat>::const_iterator i = reads.find(key.str());
-            if (i != reads.end() && same_file(i->second, checked) &&
-                i->second.st_ctim.tv_sec == checked.st_ctim.tv_sec && i->second.st_ctim.tv_nsec == checked.st_ctim.tv_nsec) {
+            if (i != reads.end() && same_read_version(i->second, checked)) {
                 activity.summary = "unchanged page";
                 return "[Unchanged page: use the earlier result for this path and range in this task.]";
             }
         }
-        const std::string page = read_text_page(file.get(), offset, limit, activity.page_bytes);
-        if (activity.task && activity.task->reads.size() < 64 && activity.page_bytes == read_page_bytes)
-            activity.task->reads[key.str()] = checked;
+        const std::string page = read_text_page(file.get(), offset, limit, activity.page_bytes, index);
+        struct stat after;
+        if (fstat(file.get(), &after) || !same_read_version(checked, after)) {
+            if (index)
+                index->offsets.clear();
+            throw std::runtime_error("File changed during read; request it again");
+        }
+        if (activity.cache && activity.cache->pages.size() < 64 && activity.page_bytes == read_page_bytes)
+            activity.cache->pages[key.str()] = checked;
         return page;
     }
     if (name == "edit" && !exists)

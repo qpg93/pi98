@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.19.0"
+#define PI98_VERSION "0.20.0"
 #endif
 
 namespace {
@@ -610,6 +610,8 @@ int main(int argc, char* argv[])
                 std::cerr << "pi98: " << arg << " requires a positive integer up to 2147483647; see --help\n";
                 return 2;
             }
+        } else if (!positional && arg == "--no-read-cache") {
+            permissions.cache_reads = false;
         } else if (!positional && arg == "--no-live-output") {
             permissions.live_output = false;
         } else if (!positional && arg == "--bash-timeout") {

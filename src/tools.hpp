@@ -40,13 +40,13 @@ private:
 };
 
 struct ToolAccess {
-    ToolAccess() : read_only(false), locked(false), color(false), live_output(true), limit(0),
+    ToolAccess() : read_only(false), locked(false), color(false), live_output(true), cache_reads(true), limit(0),
                    bash_timeout(30), log_id(0), journal_bytes(0), group(0), checkpoint(0) {}
     void revoke();
     bool read_only, locked;
     std::set<std::string> trusted;
     ReadGrants grants;
-    bool color, live_output;
+    bool color, live_output, cache_reads;
     unsigned int limit, bash_timeout;
     Project project;
     std::deque<std::string> details, changes;
@@ -69,7 +69,7 @@ struct ToolActivity {
     bool confirm(const std::string& preview, const std::string& read_path = "", bool file = true);
     void report(std::size_t result_bytes) const;
     ToolAccess& access;
-    Task* task;
+    ReadCache* cache;
     std::size_t page_bytes;
     std::string label;
     double started;

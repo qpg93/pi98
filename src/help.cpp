@@ -82,6 +82,7 @@ void print_help()
     h.item("--read-only", "Enable terminal tools but block edits, writes, Bash, /build start, /git, /export, /undo, /checkpoint and /restore for this run. Reads still require permission. Sessions are separate.");
     h.item("--no-tools", "Use text-only chat, even in a terminal.");
     h.item("--bash-timeout N", "Bash default and maximum seconds per command (1-3600, default 30). Commands still require approval.");
+    h.item("--no-read-cache", "Disable task-local page reuse, line offsets and grep match counts. Use when filesystem timestamps are unreliable. Approvals still apply.");
     h.item("--no-live-output", "Hide live Bash output and elapsed notices. Does not disable /log or sending approved results to the model.");
     h.item("--max-tool-calls N", "Limit calls per prompt to N (1-64). No cumulative cap by default. Long tasks may make many paid requests.");
     h.item("--no-project", "Skip .pi/pi98.json, .pi98ignore, AGENTS.md, @file references and Git status. These features normally run in tool mode only. Project skills are separate.");
@@ -155,7 +156,7 @@ void Terminal::help() const
     h.item("/checkpoint", "Mark the current undo depth, replacing the previous marker. No files are copied to disk.");
     h.item("/restore", "Review all changes since the checkpoint. Refuse conflicts. All approvals precede writes; publication is per file.");
     h.item("/details [clear]", "Show or forget local previews of the last eight tool results. They may contain sensitive text.");
-    h.item("/tools", "Show tools, permissions, limits and active .pi98ignore rules. Search supports result pages and filters; grep can opt into regex or ignore case.");
+    h.item("/tools", "Show tools, read cache status, permissions, limits and active .pi98ignore rules. Ctrl-C cancels an active search and its task.");
     h.item("/skills", "List discovered skills locally.");
     h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");
     h.section("Controls");

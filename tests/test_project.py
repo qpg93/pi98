@@ -32,6 +32,8 @@ def check(binary, root, server):
     put('src/some file', b'ATTACHMENT_CONTENT')
     put('src/first', b'FIRST')
     put('src/SignalManager.cpp', b'FUZZY')
+    put('src/TimingReportParser.cpp', b'SECOND_FUZZY')
+    put('src/TimingReportParser.log', b'IGNORED')
     put('SignalManager.log', b'IGNORED')
     put('.pi98ignore', b'*.log\n')
     put('src/.hidden', b'SECRET')
@@ -91,6 +93,8 @@ def check(binary, root, server):
         assert server.requests[-1]['messages'][0]['role'] == 'user'
         chat.enter(b'check @sgnmgr\t')
         assert last().startswith('check @src/SignalManager.cpp') and 'FUZZY' in last() and 'IGNORED' not in last()
+        chat.enter(b'check @tmrppsr\t')
+        assert last().startswith('check @src/TimingReportParser.cpp') and 'SECOND_FUZZY' in last()
         chat.enter(b'mail person@example.com')
         assert last() == 'mail person@example.com'
         name = u'\u4e2d\u6587'.encode('utf-8')

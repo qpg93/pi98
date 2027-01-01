@@ -90,6 +90,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Large projects:** Repeated deep reads and paged searches reuse bounded task-local line offsets and match counts after rechecking files. `--no-read-cache` disables reuse, including unchanged pages. Fuzzy completion skips unnecessary metadata lookups when file types are available. Ctrl-C cancels an active native search and its task without sending partial results.
+
           **Scoped read grants:** At eligible prompts use `f` for one file, `d` for the displayed subtree, `t` for all eligible reads in this task or `a` for all eligible reads in this conversation. `/permissions allow-read src/` reviews a path, `/permissions` lists grants and `/permissions reset` revokes them. Grants are memory-only and never authorize writes, shell commands or hidden paths.
 
           **Request budget:** Configured context windows are checked before sending, including when the provider chooses the output limit. Attachment notices include estimated tokens. Use `@path#L10-L25` or `@"design notes.txt"#L3` for exact lines instead of a full file. Oversized requests fail locally without silent clipping or retries.

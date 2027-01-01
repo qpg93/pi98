@@ -3,7 +3,9 @@
 
 #include <cstddef>
 #include <string>
+#include <map>
 #include <fcntl.h>
+#include <sys/stat.h>
 
 namespace pi98 {
 
@@ -28,7 +30,16 @@ private:
 // Open a path one component at a time. Never follow symlinks or '..'.
 int open_local(const std::string& path, int flags);
 std::string read_text(int fd, std::size_t limit, bool single_link);
-std::string read_text_page(int fd, std::size_t offset, std::size_t limit, std::size_t byte_limit);
+bool same_file(const struct stat& a, const struct stat& b);
+bool same_read_version(const struct stat& a, const struct stat& b);
+struct LineIndex {
+    LineIndex() : version() {}
+    struct stat version;
+    typedef std::map<std::size_t, off_t> Offsets;
+    Offsets offsets;
+    void remember(std::size_t line, off_t byte);
+};
+std::string read_text_page(int fd, std::size_t offset, std::size_t limit, std::size_t byte_limit, LineIndex* index);
 void validate_text(const std::string& text, std::size_t limit);
 std::string preview_text(const std::string& text);
 std::string preview_line(const std::string& text);

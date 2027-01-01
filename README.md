@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Planning](#planning-in-ordinary-chat) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Build logs](#local-builds-and-diagnostics) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.19.0
+  ######   ##   #####    #####     Pi98 v0.20.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -85,6 +85,8 @@ make test
 ```
 
 `make test` runs offline smoke tests with POSIX `sh`. On a development machine with Python 3, `make test-integration` exercises curl against a loopback fixture and checks tool approvals in a pseudo-terminal. `make bundle` generates `dist/pi98-source.sh`; `make test-bundle` tests a copy outside the checkout.
+
+For an optional local comparison on Linux, run `python3 tests/bench_workspace.py /path/to/before ./build/pi98`. This alternates five runs per binary on the same synthetic workspace, checks matching tool results and the expected completion, and reports median time, process read counts (`rchar`, **not** physical disk traffic) and peak RSS. No provider credentials are used.
 
 ## Reuse Pi's model configuration
 
@@ -216,7 +218,7 @@ In the inline editor, while a model request is in flight:
 | Esc or `/pause` | Stop this model request and keep the task in memory. |
 | Ctrl-C | Cancel the request, not previously approved side effects. |
 
-These in-flight editing controls do not answer approval prompts. During an approved Bash command, Ctrl-C instead stops the command group and cancels the task without sending its partial output or running later calls in the batch. Use `/continue` to send a **new** request from a paused task or `/discard` to forget it. A transport error after tools, or a failed mid-task summary, can also leave a paused task. Completed tool results are retained in memory; no partial response or pending task is restored from disk. A third consecutive batch with identical names and arguments is stopped before execution. There are no automatic retries.
+These in-flight editing controls do not answer approval prompts. During an approved Bash command, Ctrl-C stops the command group and cancels the task. During an active `grep`, `find` or `ls` scan, Ctrl-C cancels the search and its task. In either case Pi98 does not send partial results or run later calls in that batch. Earlier actions are not reversed. Use `/continue` to send a **new** request from a paused task or `/discard` to forget it. A transport error after tools, or a failed mid-task summary, can also leave a paused task. Completed tool results are retained in memory; no partial response or pending task is restored from disk. A third consecutive batch with identical names and arguments is stopped before execution. There are no automatic retries.
 
 ### Switch models during chat
 
@@ -375,7 +377,7 @@ These tools work without a shell or external search programs. `path` defaults to
 - `ls(path)` lists immediate entries, with `/` after directory names.
 - `find(pattern, path)` recursively matches file basenames. `*` matches zero or more characters and `?` matches one. For example, use `pattern: "*.cpp"` and `path: "src"`.
 - `grep(pattern, path)` searches a file or directory recursively for **case-sensitive literal text** by default. Use `ignoreCase: true` for ASCII case folding or `regex: true` for POSIX extended regular expressions on individual lines. Regex case folding uses the system locale. Expressions containing `{` or backreferences are rejected. Regex skips lines of 32 KiB or more. Results contain the relative path, one-based line number and original line.
-- All three tools support optional `include` (file basename glob), `excludeDir` (directory basename glob), `limit` and a one-based result `offset`. A truncated page can report the next offset. Reuse the same options with that offset. Each call scans again with its own approval and budget; changed files can shift results. Scan limits cannot be bypassed by paging. Example `grep` arguments:
+- All three tools support optional `include` (file basename glob), `excludeDir` (directory basename glob), `limit` and a one-based result `offset`. A truncated page can report the next offset. Reuse the same options with that offset. Each call checks permissions and traverses current paths with its own scan budget. For the same matcher within one task, `grep` can use counts from up to 512 fully scanned files to skip re-reading unchanged files entirely before the requested page. It reopens and checks each file and charges its size against the scan limit even on a hit. Changed files can shift results. Scan limits cannot be bypassed by paging. Example `grep` arguments:
 
 ```json
 {"path":"src","pattern":"^error[0-9]+","regex":true,"ignoreCase":true,"include":"*.cpp","excludeDir":"generated","offset":1,"limit":25}
@@ -386,6 +388,7 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 ### File and command tools
 
 - `read` sends an approved page of a UTF-8 workspace file to the model. Use an optional one-based `offset` and a `limit` in lines. Each page is capped at 2,000 lines or 50 KiB, whichever comes first, and reports the next offset when there is more to read. No single request sends a partial line. Pi98 allocates 1-50 KiB per read before approval based on remaining context, wire space and outstanding calls. Follow the offset for more. Within a task an identical full-budget page with unchanged file identity, size and timestamps can refer to its earlier result instead of reading and sending the same text twice. Normal approval still applies. Shortening results, compaction and task completion discard this optimization.
+- To speed up distant pages, Pi98 remembers up to 256 line offsets for each of eight files per task. The read cache holds metadata, not extra file bodies or approvals. It checks file identity, size, permissions and modification and status-change times before reuse. It does not persist across tasks or to disk. If file metadata can be stale on a shared filesystem, start `./pi98 --no-read-cache` to disable line offsets, unchanged-page reuse and `grep` counts. `/tools` shows the setting. This does not remove already approved text from history.
 - `write` creates or replaces a file. `edit` accepts either `oldText` and `newText` or an `edits` array of 1-64 such pairs. Each nonempty `oldText` must match exactly once in the **original** file and the matches must not overlap. Ordering does not matter. A rejected or invalid batch changes nothing. Both tools support UTF-8 files up to 1 MiB; tool argument and request limits still apply. The separate 64 KiB attachment limit is unchanged.
 - Each file gets one review with numbered diff hunks, two lines of surrounding context, and red deletions and green additions in color mode. Pi98 escapes non-ASCII and control bytes. If the diff is too long, an exact byte preview uses original file offsets. A change that cannot fit a 16 KiB preview is refused. After confirmation Pi98 checks the original again and publishes by atomic replacement. Paths must be workspace-relative and cannot traverse links.
 - `/changes` lists the most recent 64 successful Pi98 file changes in memory, not shell actions or changes by other processes. This local list is cleared on `/new`, `/clear`, resume, fork, model selection or exit. It is not sent to the model or saved in snapshots.

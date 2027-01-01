@@ -56,6 +56,19 @@ int open_local(const std::string& path, int flags)
     }
 }
 
+bool same_file(const struct stat& a, const struct stat& b)
+{
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode &&
+           a.st_uid == b.st_uid && a.st_gid == b.st_gid && a.st_size == b.st_size &&
+           a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
+}
+
+bool same_read_version(const struct stat& a, const struct stat& b)
+{
+    return a.st_nlink == 1 && b.st_nlink == 1 && same_file(a, b) &&
+           a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+}
+
 void validate_text(const std::string& text, std::size_t limit)
 {
     if (text.size() > limit)

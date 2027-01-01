@@ -3,6 +3,7 @@
 
 #include "context.hpp"
 #include "editor.hpp"
+#include "local.hpp"
 #include <deque>
 #include <set>
 #include <map>
@@ -10,13 +11,25 @@
 
 namespace pi98 {
 
+struct MatchCount {
+    struct stat version;
+    std::size_t hits;
+};
+
+struct ReadCache {
+    std::map<std::string, struct stat> pages; // Only complete, still-visible pages of this task.
+    std::map<std::string, LineIndex> indexes;
+    std::string grep_query;
+    std::map<std::string, MatchCount> grep_counts;
+};
+
 struct Task {
     Task() : calls(0), repeats(0), paused(false), automatic(false), text_only(false) {}
     Conversation chat;
     std::string original, steering, previous;
     std::deque<std::string> queue;
     std::set<std::string> used;
-    std::map<std::string, struct stat> reads; // Only complete, still-visible pages of this task.
+    ReadCache cache;
     std::size_t calls, repeats;
     bool paused, automatic, text_only;
 };

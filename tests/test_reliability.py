@@ -2,12 +2,13 @@
 
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
 
 from test_engineering import Gateway
-from test_search import APPROVE
+from test_search import APPROVE, results
 from test_workflow import Fixture, approved
 
 
@@ -176,6 +177,120 @@ def scopes(f):
         t.close()
 
 
+def indexes(f):
+    trace = f.work / 'trace'
+    lines = [('line %d: ' % i) + 'v' * (i % 17) + '\r\n' for i in range(1, 20101)]
+    trace.write_bytes(''.join(lines).encode())
+    offsets = (18000, 18002, 17000, 1, 20099)
+    f.server.cases['deep'] = [[('read', {'path': 'trace', 'offset': i, 'limit': 2}) for i in offsets]]
+    t = f.chat('--no-session')
+    try:
+        t.send('deep')
+        t.expect(APPROVE)
+        assert b'Finished.' in t.command('t')
+        for offset, page in zip(offsets, results(f.server, len(offsets))):
+            assert page.startswith(''.join(lines[offset - 1:offset + 1]) + '\n\n[Showing lines')
+        f.server.cases['replace'] = [[('read', {'path': 'trace', 'offset': 18000, 'limit': 2}),
+                                      ('ls', {}), ('read', {'path': 'trace', 'offset': 18002, 'limit': 1})]]
+        t.send('replace')
+        t.expect(APPROVE)
+        t.send('f')
+        t.expect(APPROVE)
+        # A new inode with the same length and mtime must not inherit offsets.
+        info = trace.stat()
+        other = f.work / 'new-trace'
+        other.write_bytes((b'\n' * 18001 + b'replaced\n').ljust(info.st_size, b'x'))
+        os.utime(other, ns=(info.st_atime_ns, info.st_mtime_ns))
+        other.replace(trace)
+        assert b'auto-read' in t.command('y')
+        assert results(f.server, 3)[-1].startswith('replaced\n')
+        # A populated metadata cache must not bypass a new disclosure choice.
+        t.command('/permissions reset')
+        call = ('read', {'path': 'trace', 'offset': 18002, 'limit': 1})
+        f.server.cases['ask again'] = [[call, call]]
+        t.send('ask again')
+        t.expect(APPROVE)
+        t.send('y')
+        t.expect(APPROVE)
+        t.command('n')
+        first_read, denied = results(f.server, 2)
+        assert first_read.startswith('replaced\n') and denied.startswith('Denied')
+        tree = f.work / 'tree'
+        tree.mkdir()
+        first = tree / 'a'
+        first.write_text('item one\n')
+        (tree / 'b').write_text('item two\nitem three\nITEM four\n')
+        page = {'path': 'tree', 'pattern': 'item', 'limit': 1}
+        f.server.cases['pages'] = [[('grep', dict(page, offset=i)) for i in (1, 2, 3)] + [
+            ('grep', dict(page, offset=4, ignoreCase=True)),
+            ('grep', dict(page, offset=2, regex=True, pattern='^item t'))]]
+        t.send('pages')
+        t.expect(APPROVE)
+        t.command('t')
+        for row, expected in zip(results(f.server, 5), ['one', 'two', 'three', 'four', 'three']):
+            assert expected in row, row
+        f.server.cases['changed'] = [[('grep', page), ('grep', dict(page, offset=2))]]
+        t.send('changed')
+        t.expect(APPROVE)
+        t.send('y')
+        t.expect(APPROVE)
+        first.write_text('item one\nitem added\n')
+        t.command('y')
+        assert 'item added' in results(f.server, 2)[1]
+    finally:
+        t.close()
+
+
+def uncached(f):
+    call = ('read', {'path': 'src/data'})
+    f.server.cases['uncached'] = [[call, call, ('grep', {'path': 'tree', 'pattern': 'item', 'offset': 2})]]
+    t = f.chat('--no-read-cache', '--no-session')
+    try:
+        assert b'Task read cache: off' in t.command('/tools')
+        t.send('uncached')
+        t.expect(APPROVE)
+        assert b'Finished.' in t.command('t')
+        first, second, page = results(f.server, 3)
+        assert first == second == (f.work / 'src/data').read_text()
+        assert page.startswith('tree/a:2:item added')
+    finally:
+        t.close()
+
+
+def scans(f):
+    directory = f.work / 'scan'
+    directory.mkdir()
+    for n in range(16):
+        (directory / ('%02d' % n)).write_bytes(b'z\n' * (512 * 1024))
+    (directory / 'last').write_text('overflow\noverflow\n')
+    f.server.cases['budget'] = [[('grep', {'path': 'scan', 'pattern': 'overflow', 'offset': i}) for i in (1, 2)]]
+    f.server.cases['stop search'] = [[('grep', {'path': 'scan', 'regex': True, 'pattern': '^never$'}),
+                                      ('write', {'path': 'not-run', 'content': 'not run'})]]
+    t = f.chat('--no-session', '--no-auto-compact', '--context-window', '8000')
+    try:
+        t.send('budget')
+        t.expect(APPROVE)
+        t.command('t')
+        assert all('truncated' in v and 'overflow' not in v for v in results(f.server, 2))
+        before = len(f.server.requests)
+        t.send('stop search')
+        t.expect(APPROVE)
+        t.send('t')
+        t.expect(b'[running] grep')
+        os.kill(t.child.pid, signal.SIGINT)
+        assert b'Search interrupted' in t.expect(t.prompt)
+        assert not (f.work / 'not-run').exists() and len(f.server.requests) == before + 1
+        assert b'searches: ask' in t.command('/permissions')
+        f.server.cases['shrink'] = [[('grep', {'path': 'u0', 'pattern': 'aaa', 'limit': 300})] * 4]
+        t.send('shrink')
+        t.expect(APPROVE)
+        out = t.command('t')
+        assert b'shortened tool results' in out and b'Finished.' in out, out[-500:]
+        assert all('Context limit' in row for row in results(f.server, 4))
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -183,6 +298,9 @@ def main():
         try:
             budgets(f)
             scopes(f)
+            indexes(f)
+            uncached(f)
+            scans(f)
         finally:
             f.close()
     print('Reliability tests passed')
