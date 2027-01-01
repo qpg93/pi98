@@ -12,7 +12,7 @@ namespace {
 
 class LineReader {
 public:
-    LineReader(int fd, off_t size) : fd_(fd), remaining_(size), begin_(0), end_(0) {}
+    LineReader(int fd, off_t size, std::size_t cap) : fd_(fd), remaining_(size), cap_(cap), begin_(0), end_(0) {}
 
     bool available()
     {
@@ -47,7 +47,7 @@ public:
             const char* newline = static_cast<const char*>(std::memchr(start, '\n', end_ - begin_));
             const std::size_t bytes = newline ? static_cast<std::size_t>(newline - start) + 1 : end_ - begin_;
             if (page) {
-                if (bytes > read_page_bytes - page->size())
+                if (bytes > cap_ - page->size())
                     return false;
                 page->append(start, bytes);
             }
@@ -61,6 +61,7 @@ public:
 private:
     int fd_;
     off_t remaining_;
+    std::size_t cap_;
     std::size_t begin_;
     std::size_t end_;
     char buffer_[8192];
@@ -68,14 +69,14 @@ private:
 
 } // namespace
 
-std::string read_text_page(int fd, std::size_t offset, std::size_t limit)
+std::string read_text_page(int fd, std::size_t offset, std::size_t limit, std::size_t byte_limit)
 {
     struct stat info;
     if (fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_nlink != 1)
         throw std::runtime_error("Expected a readable regular file without hard links");
-    if (offset == 0 || limit == 0 || limit > read_page_lines)
+    if (offset == 0 || limit == 0 || limit > read_page_lines || !byte_limit || byte_limit > read_page_bytes)
         throw std::runtime_error("Invalid read range");
-    LineReader reader(fd, info.st_size);
+    LineReader reader(fd, info.st_size, byte_limit);
     for (std::size_t line = 1; line < offset; ++line) {
         if (!reader.available())
             throw std::runtime_error("Read offset is beyond the end of the file");
@@ -98,6 +99,11 @@ std::string read_text_page(int fd, std::size_t offset, std::size_t limit)
     }
     if (clipped && !lines) {
         std::ostringstream notice;
+        if (byte_limit < read_page_bytes) {
+            notice << "[Line " << offset << " exceeds the context limit of " << byte_limit
+                   << " bytes. Request this page separately or use offset=" << offset + 1 << " to skip.]";
+            return notice.str();
+        }
         notice << "[Line " << offset << " exceeds the 50 KiB page limit. Use offset=" << offset + 1
                << " to skip it if another line exists, or use an approved bash command for a bounded byte excerpt.]";
         return notice.str();

@@ -5,6 +5,8 @@
 #include "editor.hpp"
 #include <deque>
 #include <set>
+#include <map>
+#include <sys/stat.h>
 
 namespace pi98 {
 
@@ -14,6 +16,7 @@ struct Task {
     std::string original, steering, previous;
     std::deque<std::string> queue;
     std::set<std::string> used;
+    std::map<std::string, struct stat> reads; // Only complete, still-visible pages of this task.
     std::size_t calls, repeats;
     bool paused, automatic;
 };

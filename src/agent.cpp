@@ -211,6 +211,19 @@ Call decode(const value& call, std::set<std::string>& used)
     return result;
 }
 
+// Allocate remaining space across outstanding calls before reading any
+// bytes. Round down to KiB so the approval notice describes the actual cap.
+std::size_t page_budget(const Model& model, double used, std::size_t bytes, std::size_t remaining)
+{
+    const double available = 0.70 * budget(model.context_window) - used;
+    const std::size_t wire = 640UL * 1024UL;
+    if (available <= 0 || bytes >= wire)
+        return 1024;
+    const double room = std::min(available * 3.5, static_cast<double>(wire - bytes));
+    const std::size_t share = static_cast<std::size_t>(room / remaining / 1024) * 1024;
+    return std::min(read_page_bytes, std::max<std::size_t>(1024, share));
+}
+
 // A summary is itself a request. If a whole batch would overflow it,
 // shrink result bodies locally first, retaining each call ID and outcome.
 bool fit_results(array& history, const array& tools, const Model& model, std::size_t& bytes, double& next)
@@ -229,10 +242,10 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
         bytes = wire.size();
         if (changed)
             next = estimate;
-        if (!cap || (estimate < target && bytes + definitions.size() < 704UL * 1024))
+        if ((estimate < target && bytes + definitions.size() < 704UL * 1024) || cap < 256)
             break;
-        if (cap < 256)
-            break;
+        double remaining = estimate;
+        std::size_t size = bytes + definitions.size();
         for (std::size_t i = 0; i < history.size(); ++i) {
             if (history[i].get("role").get<std::string>() != "tool")
                 continue;
@@ -242,8 +255,14 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
                 continue;
             const std::size_t end = old.rfind('\n', cap - 100);
             const std::string prefix = end == std::string::npos ? "" : old.substr(0, end + 1);
+            const std::string before = content.serialize();
             content = value(prefix + "[Context limit: result shortened locally; request a narrower range if needed.]");
+            const std::string after = content.serialize();
+            remaining -= estimate_tokens(before) - estimate_tokens(after);
+            size = size - before.size() + after.size();
             changed = true;
+            if (remaining < target && size < 704UL * 1024)
+                break; // Prefer the newest results when older ones free enough space.
         }
     }
     return changed;
@@ -252,7 +271,7 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
 } // namespace
 
 ToolActivity::ToolActivity(ToolAccess& settings, const std::string& tool) :
-    access(settings), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
+    access(settings), task(0), page_bytes(read_page_bytes), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
 
 bool ToolActivity::confirm(const std::string& preview, bool workspace_read)
 {
@@ -407,6 +426,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         const std::string encoded = history.back().serialize();
         std::size_t bytes = reply.history_bytes + 1 + encoded.size();
         double added = 0;
+        const double baseline = std::max(reply.input_estimate + estimate_tokens(encoded), reply.usage.total);
         for (std::size_t i = 0; i < decoded.size(); ++i) {
             const Call& call = decoded[i];
             object result;
@@ -419,6 +439,8 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 continue;
             }
             ToolActivity activity(*access, call.name);
+            activity.task = &task;
+            activity.page_bytes = page_budget(model, baseline + added, bytes, decoded.size() - i);
             try {
                 if (call.args.size() > 6 * text_limit + 4096)
                     throw std::runtime_error("Tool arguments exceed the size limit");
@@ -442,29 +464,30 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                     access->details.pop_front();
             }
             history.push_back(value(result));
-            if (stats) {
-                const std::string row = history.back().serialize();
-                bytes += 1 + row.size();
-                added += estimate_tokens(row);
-            }
+            const std::string row = history.back().serialize();
+            bytes += 1 + row.size();
+            added += estimate_tokens(row);
         }
         double next = (reply.usage.total >= 0 ? reply.usage.total :
             reply.input_estimate + estimate_tokens(encoded)) + added;
-        if (redirect || !stats) {
+        if (redirect) {
             // Steering also modified an earlier message; remeasure once.
             std::string transcript;
             append_json(transcript, history);
             bytes = transcript.size();
             next += correction;
         }
-        if (fit_results(history, tools, model, bytes, next))
+        if (fit_results(history, tools, model, bytes, next)) {
+            task.reads.clear();
             std::cerr << "Context limit: shortened tool results before continuing. No tools repeated.\n";
+        }
         if (stats) {
             stats->estimate(next);
             if (task.automatic && (next >= 0.8 * budget(model.context_window) || bytes >= 768UL * 1024UL)) {
                 std::cerr << "Next request: " << meter(next, model.context_window, true) << '\n';
                 try {
                     task.chat.compact(model, stream, true, true);
+                    task.reads.clear();
                 } catch (const std::runtime_error&) {
                     task.paused = true;
                     task.automatic = false;

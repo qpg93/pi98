@@ -342,11 +342,30 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
             throw std::runtime_error("File changed before reading; request it again");
         std::ostringstream notice;
         notice << "Read and send up to " << limit << " lines from " << shown_path << " starting at line " << offset
-               << " (50 KiB maximum) to the model.";
+               << " (" << activity.page_bytes / 1024 << " KiB maximum) to the model.";
         const bool hidden = target.path()[0] == '.' || target.path().find("/.") != std::string::npos;
         if (!activity.confirm(notice.str(), !hidden))
             return "Denied by user; no file contents were sent.";
-        return read_text_page(file.get(), offset, limit);
+        struct stat checked;
+        if (fstat(file.get(), &checked) != 0 || !same_file(current, checked) || checked.st_nlink != 1)
+            throw std::runtime_error("File changed before reading; request it again");
+        std::ostringstream key;
+        key << offset << ':' << limit << ':' << target.path();
+        // Consult only after the normal disclosure approval. No file body or
+        // permission is cached and the caller clears stamps on compaction.
+        if (activity.task) {
+            const std::map<std::string, struct stat>& reads = activity.task->reads;
+            const std::map<std::string, struct stat>::const_iterator i = reads.find(key.str());
+            if (i != reads.end() && same_file(i->second, checked) &&
+                i->second.st_ctim.tv_sec == checked.st_ctim.tv_sec && i->second.st_ctim.tv_nsec == checked.st_ctim.tv_nsec) {
+                activity.summary = "unchanged page";
+                return "[Unchanged page: use the earlier result for this path and range in this task.]";
+            }
+        }
+        const std::string page = read_text_page(file.get(), offset, limit, activity.page_bytes);
+        if (activity.task && activity.task->reads.size() < 64 && activity.page_bytes == read_page_bytes)
+            activity.task->reads[key.str()] = checked;
+        return page;
     }
     if (name == "edit" && !exists)
         throw std::runtime_error("Cannot edit a missing file");

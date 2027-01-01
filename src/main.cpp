@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.14.1"
+#define PI98_VERSION "0.15.0"
 #endif
 
 namespace {
@@ -263,6 +263,11 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             if (line != "/render")
                 options.render = line == "/render on";
             std::cout << "Reply highlighting: " << (options.render && ui.color() ? "on" : "off") << '\n';
+            continue;
+        }
+        if (command == "/context") {
+            const pi98::Conversation& current = task.paused ? task.chat : conversation;
+            std::cout << current.report(model.context_window, task.paused ? task.original : "") << '\n';
             continue;
         }
         const bool continuing = line == "/continue";

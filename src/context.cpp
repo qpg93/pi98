@@ -205,6 +205,50 @@ std::size_t Conversation::turns() const
     return count;
 }
 
+std::string Conversation::report(unsigned int window, const std::string& pending) const
+{
+    double conversation = 0, project = 0, files = 0, tools = 0, summary = 0;
+    std::size_t bytes = 2, user = 0;
+    std::map<std::string, std::string> names;
+    for (std::size_t i = 0; i < history.size(); ++i) {
+        const value& row = history[i];
+        const std::string encoded = row.serialize();
+        bytes += encoded.size() + (i != 0);
+        const double cost = estimate_tokens(encoded);
+        const std::string& role = row.get("role").get<std::string>();
+        if (summarized && i < 2) {
+            summary += cost;
+        } else if (role == "user") {
+            const std::string& original = user < prompts.size() ? prompts[user] : pending;
+            const double base = std::min(cost, estimate_tokens(message("user", original).serialize()));
+            conversation += base;
+            project += cost - base;
+            ++user;
+        } else if (role == "tool") {
+            const std::string& name = names[row.get("tool_call_id").get<std::string>()];
+            if (name == "read" || name == "grep" || name == "find" || name == "ls")
+                files += cost;
+            else
+                tools += cost;
+        } else if (row.get("tool_calls").is<array>()) {
+            const array& calls = row.get("tool_calls").get<array>();
+            for (std::size_t j = 0; j < calls.size(); ++j)
+                names[calls[j].get("id").get<std::string>()] = calls[j].get("function").get("name").get<std::string>();
+            tools += cost;
+        } else {
+            conversation += cost;
+        }
+    }
+    std::ostringstream out;
+    out << "Context (estimated history): ~" << number(conversation + project + files + tools + summary)
+        << '/' << budget(window) << (window ? " tokens" : " tokens (local fallback)")
+        << "\n  Conversation: " << number(conversation) << "\n  Attachments, project and skills: " << number(project)
+        << "\n  File and search results: " << number(files) << "\n  Tool calls and other results: " << number(tools)
+        << "\n  Summary: " << number(summary) << "\nHistory: " << bytes
+        << " bytes. Excludes tool definitions and request framing. Not billed usage.";
+    return out.str();
+}
+
 bool Conversation::needs_compaction(unsigned int window) const
 {
     const std::size_t count = turns();

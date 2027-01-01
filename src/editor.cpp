@@ -90,7 +90,7 @@ void Editor::recall(int direction)
 void Editor::complete()
 {
     static const char* const commands[] = {"/help", "/startup", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
-                                           "/thinking", "/usage", "/compact", "/new", "/resume", "/sessions", "/rename",
+                                           "/thinking", "/usage", "/context", "/compact", "/new", "/resume", "/sessions", "/rename",
                                            "/fork", "/export", "/undo", "/git", "/continue", "/discard",
                                            "/render", "/details", "/changes", "/log", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-reads",

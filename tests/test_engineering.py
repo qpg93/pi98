@@ -66,7 +66,8 @@ def limits(f):
             assert b'Finished.' in out and b'Task paused' not in out, out[-1000:]
             values = results(f.server, count)
             assert sum(map(len, values)) < window * 3
-            assert all('Context limit' in v or 'Use offset=' in v for v in values)
+            assert all('Use offset=' in v for v in values), [len(v) for v in values]
+            assert all(v.startswith('a' * 127 + '\n') for v in values)
         finally:
             t.close()
     f.tool('recover', 'write', path='once', content='saved')
@@ -83,12 +84,40 @@ def limits(f):
         t.close()
 
 
+def context(f):
+    page = f.work / 'example'
+    page.write_text('example content')
+    call = ('read', {'path': page.name})
+    f.server.cases['duplicate'] = [[call, call, call]]
+    t = f.chat('--no-session')
+    try:
+        t.send('duplicate')
+        t.expect(APPROVE)
+        t.send('y')
+        t.expect(APPROVE)
+        t.send('y')
+        t.expect(APPROVE)
+        page.write_text('updated')
+        assert b'changed before reading' in t.command('y')
+        first, second, third = results(f.server, 3)
+        assert first == 'example content' and 'Unchanged page' in second and 'Error' in third
+        before = len(f.server.requests)
+        out = t.command('/context')
+        assert b'File and search results: 0' not in out and b'Not billed usage' in out
+        assert b'example content' not in out and len(f.server.requests) == before
+        t.command('/clear')
+        assert b'File and search results: 0' in t.command('/context')
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
         f = Fixture(str(Path(sys.argv[1]).resolve()), Path(tmp), Gateway)
         try:
             limits(f)
+            context(f)
         finally:
             f.close()
     print('Engineering workflow tests passed')

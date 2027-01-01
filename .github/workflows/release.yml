@@ -89,6 +89,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Context management:** `/context` shows a local estimate by source. Reads share available context and request space, and unchanged pages can refer to earlier approved results in the same task.
+
           **Recovery:** Incomplete model answers no longer count as successful turns. Large tool result bodies may be shortened locally before a continuation or summary to avoid overflowing the request. No automatic retries.
 
           **Local history:** `/sessions [text]` finds recent compatible chats. `/rename` saves a title, `/fork` branches completed text and resets permissions, and `/export notes.md` reviews a new plaintext workspace file before writing. `/undo` reviews and reverses one unchanged Pi98 file save, never Bash effects. Undo data stays in memory only.

@@ -37,6 +37,8 @@ struct ToolActivity {
     bool confirm(const std::string& preview, bool workspace_read = false);
     void report(std::size_t result_bytes) const;
     ToolAccess& access;
+    Task* task;
+    std::size_t page_bytes;
     std::string label;
     double started;
     bool denied, failed;

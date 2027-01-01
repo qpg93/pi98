@@ -38,6 +38,7 @@ struct Conversation {
     bool summarized;
     std::size_t history_bytes; // Exact when known, zero after restore or compaction.
     std::size_t turns() const;
+    std::string report(unsigned int window, const std::string& pending) const;
     bool needs_compaction(unsigned int window) const;
     void compact(const Model& model, bool stream, bool automatic, bool active = false);
 };
