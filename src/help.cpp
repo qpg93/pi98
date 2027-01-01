@@ -64,6 +64,8 @@ void print_help()
     h.item("--ascii", "Use plain mode and escape non-ASCII terminal replies. Does not change model text or saved sessions.");
     h.item("--context-window N", "Override contextWindow. Reject estimated overflows even without --max-tokens, leaving up to 1024 tokens for replies. Without a window, 65536 is a local estimate only.");
     h.item("--max-tokens N", "Override maxTokens, the output cap per request. Default: provider limit. This is not the context window.");
+    h.item("--max-requests N", "Limit request attempts for one task, including summaries. Default: unlimited. In chat, /continue asks before increasing an exhausted budget.");
+    h.item("--task-token-budget N", "Check total task usage plus the next estimated input before sending. Default: unlimited. Replies can overshoot; not a billing cap. Use --max-tokens to bound each reply.");
     h.item("--no-auto-compact", "Disable automatic summaries at 80% context or history limits. Each summary makes an extra model request.");
     h.section("Models and configuration");
     h.item("--agent-dir DIR", "Read configuration and store sessions here. Defaults to PI_CODING_AGENT_DIR or ~/.pi/agent.");
@@ -118,12 +120,12 @@ void Terminal::help() const
     h.item("/render [on|off]", "Check or change reply highlighting in a color terminal.");
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/context", "Estimate tokens by source in current or paused history. No network request; not billing data.");
-    h.item("/usage", "Show last-request and cumulative token counts.");
+    h.item("/usage", "Show current or last task budgets, attempts and calls, plus reported session token counts. ~ includes local estimates.");
     h.item("/compact", "Summarize complete older turns. At most one extra request; use /context to check what remains.");
     h.item("/compact on|off", "Toggle automatic summaries, including inside tool loops at 80% context. A ~ marks estimated tokens.");
     h.section("Task control");
     h.item("/tasks", "Show the latest Markdown checklist from a completed answer. Local display only; never runs items, changes permissions or contacts the model.");
-    h.item("/continue", "Send a new request from a paused task, retaining completed tool results.");
+    h.item("/continue", "Resume with completed results. Increasing a request or token budget requires approval. After a tool limit stop, request text only.");
     h.item("/discard", "Forget a paused task without undoing completed actions.");
     if (enabled_) {
         h.item("During a reply: Enter", "Send a correction. Skip pending tools or follow up after a final answer.");
@@ -151,6 +153,7 @@ void Terminal::help() const
     h.item("/log [#ID] find TEXT", "Search locally for a case-sensitive literal. Results may contain secrets.");
     h.item("/log [#ID] send PAGE", "Review one page before sending it with chat history for a text-only answer. May be billed. Answers and summaries can quote the page.");
     h.item("/changes", "List the last 64 successful file changes in this chat. Local only; not a Git or shell history.");
+    h.item("/changes send", "Review retained undo and restore events before a text-only request with chat history. Sends paths, not new file contents. May be billed.");
     h.item("/diff [path]", "Review retained Pi98 file changes by task, not Git or external changes. May show sensitive text.");
     h.item("/undo [N]", "Review and reverse the last N Pi98 file saves (default 1). Up to 64 steps or 8 MiB in memory. Never reverses Bash or model history.");
     h.item("/checkpoint", "Mark the current undo depth, replacing the previous marker. No files are copied to disk.");

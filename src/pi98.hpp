@@ -73,9 +73,11 @@ struct Reply {
     std::string finish_reason;
 };
 
+struct TaskBudget;
 void display_thinking(const picojson::value& message, TextSink& sink);
 Reply complete(const Model& model, const picojson::array& messages,
-               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor = 0);
+               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor,
+               TaskBudget& task, bool summary = false);
 
 }
 

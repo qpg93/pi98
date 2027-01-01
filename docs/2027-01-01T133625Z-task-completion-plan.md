@@ -15,6 +15,8 @@ Each version gets offline smoke, loopback/PTY and standalone bundle checks, upda
 
 - **v0.21.0:** GCC smoke, integration and bundle checks passed. Streamed and buffered tests distinguish failed item 2/2 and overlapping original indices, repair an edit via a separately approved targeted read, and keep nearby private text out of the transcript. Reordered keys stopped a third equivalent batch; different offsets and reordered calls completed. Scripted results do not measure real-model tool selection.
 
+- **v0.22.0:** GCC smoke, integration and bundle tests passed. Verified both transports, invalid CLI values, zero-send preflight, reported vs estimated totals, explicit output caps, summaries, declined extensions, continuation after a save, tool-free completion under a hard call ceiling, and reviewed reversal notices without attachment expansion. Corrected a test expectation: a new task resets its allowance but still pays for prior history until cleared. Five scripted GCC runs per version verified seven requests, eight calls, three saves and one failed then successful syntax check. Median elapsed time and Pi98 peak RSS were 0.146 s / 4,840 KiB on v0.21.0 and 0.138 s / 4,852 KiB on v0.22.0; normalized request size stayed at 41,997 bytes. This is a local control-flow check, not a speed or billing guarantee. Both earlier releases passed GCC/Clang CI and download verification.
+
 ## Later candidates
 
 - v0.24: terminal history search, multiline drafts, paste, completion and compact review with plain fallback.

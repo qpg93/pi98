@@ -2,6 +2,7 @@
 #include "local.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <iomanip>
 #include <iostream>
@@ -165,6 +166,51 @@ std::string meter(double count, unsigned int window, bool estimated)
            number(100 * count / budget(window)) + "%)" + (window ? "" : " local");
 }
 
+TaskBudget::TaskBudget(unsigned int requests, unsigned int tokens) :
+    max_requests(requests), max_tokens(tokens), used(0), attempts(0), summaries(0), calls(0), reported(0), stopped(none) {}
+
+void TaskBudget::begin(double input, bool summary)
+{
+    if (max_requests && attempts >= max_requests) {
+        stopped = request_limit;
+        throw std::runtime_error("Task request limit reached; next request not sent");
+    }
+    if (max_tokens && used + std::ceil(input) + 1 > max_tokens) {
+        stopped = token_limit;
+        throw std::runtime_error("Task token budget cannot fit the estimated input and a reply; request not sent");
+    }
+    // Reserve attempts before transport. A failed transfer can still be billed.
+    ++attempts;
+    if (summary)
+        ++summaries;
+    used += std::ceil(input);
+}
+
+void TaskBudget::finish(const Reply& reply)
+{
+    if (reply.usage.total > 0) {
+        used += reply.usage.total - std::ceil(reply.input_estimate);
+        ++reported;
+    } else {
+        const object::const_iterator text = reply.message.find("content");
+        if (reply.message.size() == 1 && text != reply.message.end() && text->second.is<std::string>())
+            used += std::ceil(estimate_tokens(text->second.get<std::string>()));
+        else
+            used += std::ceil(estimate_tokens(value(reply.message).serialize()));
+    }
+}
+
+std::string TaskBudget::report() const
+{
+    std::ostringstream out;
+    out << "Task attempts: " << attempts << '/' << (max_requests ? number(max_requests) : "unlimited")
+        << " (summaries: " << summaries << "), tool calls: " << calls
+        << "\nTask tokens: " << (reported == attempts ? "" : "~") << number(used) << '/'
+        << (max_tokens ? number(max_tokens) : "unlimited")
+        << (!attempts ? " (no requests)" : reported == attempts ? " (reported)" : " (includes estimates; not billed usage)");
+    return out.str();
+}
+
 UsageStats::UsageStats() : requests_(0), incomplete_(0), context_(-1), estimate_(-1) {}
 
 void UsageStats::add(const TokenUsage& usage, bool summary)
@@ -201,7 +247,7 @@ std::string UsageStats::report(const Model& model) const
 {
     const unsigned int window = model.context_window;
     std::ostringstream out;
-    out << "Last request tokens: " << breakdown(last_) << "\nReported tokens: " << breakdown(totals_)
+    out << task.report() << "\nLast request tokens: " << breakdown(last_) << "\nReported tokens: " << breakdown(totals_)
         << "\nRequests: " << requests_ << ", missing or partial usage: " << incomplete_
         << "\nContext snapshot: " << number(context_) << '/' << (window ? number(window) : "?");
     if (window && context_ >= 0)
@@ -396,7 +442,7 @@ void Conversation::compact(const Model& model, bool stream, bool automatic, bool
         request.resize(1);
         request.push_back(message("user", summary_text(history, cut)));
         try {
-            reply = complete(model, request, array(), stream ? &silent : 0, true);
+            reply = complete(model, request, array(), stream ? &silent : 0, true, 0, stats.task, true);
             break;
         } catch (const RequestTooLarge&) {
             // Only local preflight can select a smaller prefix. Never retry a

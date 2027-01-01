@@ -40,6 +40,8 @@ class Gateway(SearchEndpoint):
         elif prompt in ('length', 'content_filter'):
             reason = prompt
             data = {'content': 'incomplete'}
+        elif prompt == 'capped tool' and 'tools' not in req:
+            data = {'content': 'Finished.'}
         elif batch < len(self.server.cases.get(prompt, [])):
             reason = 'tool_calls'
             calls = self.server.cases[prompt][batch]

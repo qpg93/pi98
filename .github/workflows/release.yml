@@ -91,6 +91,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Task budgets and recovery:** Optional `--max-requests` and `--task-token-budget` include summaries. `/usage` distinguishes task estimates from reported usage. `/continue` asks before increasing an exhausted allowance; after a tool limit it can finish with text only. `/changes send` reviews recent undo and restore events before a text-only request. No automatic resends or additional permissions.
+
           **Tool feedback:** Failed edits identify the original replacement number and explain missing, ambiguous or overlapping matches without returning source excerpts. Reordering JSON keys no longer defeats the consecutive-batch guard. Tool guidance favors targeted reads, native searches and exact edits.
 
           **Compaction:** Summaries no longer double-escape JSON-heavy text. Local preflight can select fewer complete older turns before a single paid request, without retrying requests or replaying tools.

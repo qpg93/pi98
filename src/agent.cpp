@@ -350,11 +350,12 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         const array tools = access ? advertise(automatic, offered, active && !active->name.empty(), *access) : array();
         Reply reply;
         try {
-            reply = complete(model, history, tools, stream ? &output : 0, stats != 0, &output);
+            reply = complete(model, history, tools, stream ? &output : 0,
+                             stats != 0 || task.chat.stats.task.max_tokens != 0, &output, task.chat.stats.task);
         } catch (const RequestCancelled&) {
             throw;
         } catch (const std::runtime_error&) {
-            if (count && stats)
+            if (stats && (count || task.chat.stats.task.stopped != TaskBudget::none))
                 task.paused = true;
             throw;
         }
@@ -398,9 +399,16 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
         if (!access)
             throw std::runtime_error("The model requested tools, but tools are disabled");
         const array& batch = proposed.get<array>();
-        if (batch.size() > max_tool_calls || (access->limit && batch.size() > access->limit - count))
+        if (batch.size() > max_tool_calls || (access->limit && batch.size() > access->limit - count)) {
+            if (stats && count) {
+                task.paused = true;
+                task.text_only = true;
+                throw std::runtime_error("Tool call limit exceeded; /continue requests a text-only answer without more tools");
+            }
             throw std::runtime_error("Tool call limit exceeded for this turn");
+        }
         count += batch.size();
+        task.chat.stats.task.calls = count;
         std::vector<Call> decoded;
         array replay;
         std::string signature;

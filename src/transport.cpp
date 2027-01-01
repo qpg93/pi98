@@ -335,7 +335,8 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
 } // namespace
 
 Reply complete(const Model& model, const picojson::array& messages,
-               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor)
+               const picojson::array& tools, TextSink* stream, bool request_usage, TextSink* monitor,
+               TaskBudget& task, bool summary)
 {
     // Serialize variable fields with picojson directly into the wire buffer.
     // Reuse the same bytes for the meter, output budget and history limit.
@@ -359,6 +360,11 @@ Reply complete(const Model& model, const picojson::array& messages,
     const std::string field = cap ? picojson::value(model.max_tokens_field).serialize() + ":" : "";
     std::string output = cap ? field + picojson::value(static_cast<double>(cap)).serialize() + "," : "";
     const double input = estimate_tokens(body) + estimate_tokens(output);
+    // Never invent a provider output field. Tighten an explicit cap when the
+    // task has less room; begin() below rejects even a one-token shortfall.
+    const double room = task.max_tokens - task.used - input;
+    if (cap && room >= 1 && room < cap)
+        cap = static_cast<unsigned int>(room);
     if (model.context_window) {
         unsigned int reserve = std::max(1U, std::min(1024U, model.context_window / 10));
         if (cap)
@@ -372,12 +378,13 @@ Reply complete(const Model& model, const picojson::array& messages,
             throw RequestTooLarge(error.str());
         }
         if (available < cap)
-            output = field + picojson::value(static_cast<double>(static_cast<unsigned int>(available))).serialize() + ",";
+            cap = static_cast<unsigned int>(available);
     }
     if (cap)
-        body.insert(1, output);
+        body.insert(1, field + picojson::value(static_cast<double>(cap)).serialize() + ",");
     if (body.size() > 1024UL * 1024UL)
         throw RequestTooLarge("The conversation exceeds the 1 MiB request limit; start a new chat");
+    task.begin(input, summary);
     if (monitor)
         monitor->begin(input);
     if (stream) {
@@ -386,6 +393,7 @@ Reply complete(const Model& model, const picojson::array& messages,
         Reply reply = events.finish();
         reply.input_estimate = input;
         reply.history_bytes = history_bytes;
+        task.finish(reply);
         return reply;
     }
     const picojson::value response = parse_json(request(model, body, 0, monitor), "model response");
@@ -404,6 +412,7 @@ Reply complete(const Model& model, const picojson::array& messages,
                 reply.usage.read(response.get("usage"));
                 if (first.get("finish_reason").is<std::string>())
                     reply.finish_reason = first.get("finish_reason").get<std::string>();
+                task.finish(reply);
                 return reply;
             }
         }

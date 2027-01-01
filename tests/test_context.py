@@ -88,6 +88,7 @@ def exercise(binary, root, server, flags):
         usage = terminal.command('/usage')
         assert b'Requests: 3' in usage and b'Reported tokens: input 36, output 24, total 60' in usage
         assert b'20/4000' in usage
+        assert b'Task tokens: 40/unlimited (reported)' in usage and b'Task attempts: 2/unlimited' in usage
         assert b'Visible trace' in terminal.command('recent')
         report = terminal.command('/compact')
         assert b'kept 2 recent turns' in report and b'Visible trace' not in report

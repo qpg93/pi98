@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -105,6 +106,125 @@ def tool_quality(f):
             t.close()
 
 
+def limits(f):
+    for opt in ('--max-requests', '--task-token-budget'):
+        for invalid in ('0', '-1', '1.5', '2147483648', 'x'):
+            assert subprocess.run([f.binary, opt, invalid], capture_output=True).returncode == 2
+    for mode in ('--stream', '--no-stream'):
+        before = len(f.server.requests)
+        proc = subprocess.run([f.binary, '--agent-dir', f.agent, mode, '--task-token-budget', '2'],
+                              input=b'too large', capture_output=True, cwd=f.work)
+        assert proc.returncode == 1 and b'Task token budget' in proc.stderr and len(f.server.requests) == before
+        proc = subprocess.run([f.binary, '--agent-dir', f.agent, mode, '--task-token-budget', '100', '--max-tokens', '200'],
+                              input=b'small', capture_output=True, cwd=f.work)
+        assert proc.returncode == 0 and 0 < f.server.requests[-1]['max_tokens'] < 100
+        before = len(f.server.requests)
+        t = f.chat(mode, '--no-session', '--no-tools', '--task-token-budget', '100')
+        try:
+            assert b'Task paused' in t.command('p' * 480)
+            assert len(f.server.requests) == before
+            t.send('/continue')
+            assert b'Add 100 tokens' in t.expect(APPROVE)
+            assert b'Finished.' in t.command('y')
+            usage = t.command('/usage')
+            assert b'Task tokens: ~' in usage and b'/200' in usage and b'attempts: 1/' in usage
+            # The extra allowance expires, not the history sent with a new prompt.
+            assert b'Task paused' in t.command('short')
+            assert b'Task tokens: 0/100' in t.command('/usage')
+            t.command('/clear')
+            assert b'Finished.' in t.command('short')
+            assert b'/100 ' in t.command('/usage')
+        finally:
+            t.close()
+        target = f.work / ('once' + mode)
+        write = ('write', {'path': target.name, 'content': 'saved'})
+        f.server.cases['budget'] = [[write]]
+        t = f.chat(mode, '--no-session', '--max-requests', '1', '--context-window', '32000')
+        try:
+            t.send('budget')
+            t.expect(APPROVE)
+            before = len(f.server.requests)
+            out = t.command('y')
+            assert b'Task paused' in out and target.read_text() == 'saved'
+            assert b'Task attempts: 1/1 (summaries: 0), tool calls: 1' in t.command('/usage')
+            t.send('/continue')
+            assert b'Add 1 request' in t.expect(APPROVE)
+            assert b'still paused' in t.command('n') and len(f.server.requests) == before
+            t.send('/continue')
+            t.expect(APPROVE)
+            assert b'Finished.' in t.command('y') and f.result().startswith('File saved:')
+            assert b'Task attempts: 2/2' in t.command('/usage')
+            assert t.command('/changes').count(b'created once') == 1
+            t.command('/new')
+            t.send('review @one @two')
+            t.expect(APPROVE)
+            before = len(f.server.requests)
+            out = t.command('y')
+            assert b'answer kept' in out and b'request limit reached' in out and len(f.server.requests) == before + 1
+            assert b'Compacted' in t.command('/compact')
+            assert b'Task attempts: 1/1 (summaries: 1)' in t.command('/usage')
+        finally:
+            t.close()
+        t = f.chat(mode, '--no-session', '--task-token-budget', '2200')
+        try:
+            f.tool('spend', 'read', path=target.name)
+            t.send('spend')
+            t.expect(APPROVE)
+            before = len(f.server.requests)
+            assert b'Task token budget' in t.command('y')
+            assert len(f.server.requests) == before
+            t.send('/continue')
+            assert b'Add 2200 tokens' in t.expect(APPROVE)
+            assert b'Finished.' in t.command('y') and f.result() == 'saved'
+            assert b'/4400 ' in t.command('/usage')
+        finally:
+            t.close()
+        target.unlink()
+        f.server.cases['capped tool'] = [[write], [('write', {'path': 'never', 'content': 'blocked'})]]
+        t = f.chat(mode, '--no-session', '--max-tool-calls', '1')
+        try:
+            t.send('capped tool')
+            t.expect(APPROVE)
+            assert b'text-only answer' in t.command('y') and target.read_text() == 'saved'
+            assert b'Finished.' in t.command('/continue')
+            assert 'tools' not in f.server.requests[-1] and f.result().startswith('File saved:')
+            assert not (f.work / 'never').exists() and t.command('/changes').count(b'created once') == 1
+        finally:
+            t.close()
+
+
+def reversals(f):
+    target = f.work / 'note @one'
+    target.write_text('local-only-before')
+    f.tool('update', 'write', path=target.name, content='after')
+    f.tool('new', 'write', path='remove', content='temporary')
+    t = f.chat('--no-session')
+    try:
+        assert b'No retained' in t.command('/changes send')
+        t.command('/checkpoint')
+        for prompt in ('update', 'new', '/undo', '/restore'):
+            t.send(prompt)
+            t.expect(APPROVE)
+            t.command('y')
+        assert target.read_text() == 'local-only-before' and not (f.work / 'remove').exists()
+        before = len(f.server.requests)
+        for choice in ('n', 'y'):
+            t.send('/changes send')
+            notice = t.expect(APPROVE)
+            assert b'undid note @one' in notice and b'undid remove' in notice and b'local-only-before' not in notice
+            assert len(f.server.requests) == before
+            t.command(choice)
+        req = f.server.requests[-1]
+        assert len(f.server.requests) == before + 1 and 'tools' not in req
+        sent = req['messages'][-1]['content']
+        assert 'restored previous version' in sent and 'removed created file' in sent
+        assert 'local-only-before' not in sent and 'Workspace file' not in sent
+        t.command('/new')
+        assert b'No retained' in t.command('/changes send')
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -112,6 +232,8 @@ def main():
         try:
             compaction(f)
             tool_quality(f)
+            limits(f)
+            reversals(f)
         finally:
             f.close()
     print('Task completion tests passed')

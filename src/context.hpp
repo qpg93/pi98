@@ -11,9 +11,21 @@ void append_json(std::string& out, const picojson::array& items);
 unsigned int budget(unsigned int window);
 std::string meter(double count, unsigned int window, bool estimated);
 
+struct TaskBudget {
+    enum Stop { none, request_limit, token_limit };
+    TaskBudget(unsigned int requests = 0, unsigned int tokens = 0);
+    void begin(double input, bool summary);
+    void finish(const Reply& reply);
+    std::string report() const;
+    double max_requests, max_tokens, used;
+    std::size_t attempts, summaries, calls, reported;
+    Stop stopped;
+};
+
 class UsageStats {
 public:
     UsageStats();
+    TaskBudget task;
     void add(const TokenUsage& usage, bool summary = false);
     std::string report(const Model& model) const;
     std::string status(unsigned int window) const;

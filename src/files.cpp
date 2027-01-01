@@ -375,7 +375,8 @@ void reverse_last(ToolAccess& access)
             throw std::runtime_error("Could not remove the approved file");
     }
     record(access, "undid", u.path);
-    std::cout << "Undid " << preview_line(u.path) << ". Model history was not changed.\n";
+    access.changes.back() += u.existed ? " (restored previous version)" : " (removed created file)";
+    std::cout << "Undid " << preview_line(u.path) << ". Model history was not changed. Review /changes send to notify it.\n";
     access.journal_bytes -= u.bytes();
     access.journal.pop_back();
     if (access.checkpoint > access.journal.size() + 1)

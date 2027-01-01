@@ -98,7 +98,8 @@ def check_search(binary, root, config, server, flags):
         before = len(server.requests)
         output = terminal.command('over-budget')
         assert b'Tool call limit exceeded' in output and len(server.requests) == before + 2
-        assert output.count(b'[ok] ls') == 8
+        assert output.count(b'[ok] ls') == 8 and b'Task paused' in output
+        assert b'Pending task cleared' in terminal.command('/discard')
         assert b'Finished.' in terminal.command('deny')
         terminal.command('/clear')
         assert b'searches: ask' in terminal.command('/tools')
