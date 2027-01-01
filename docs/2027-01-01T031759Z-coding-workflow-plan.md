@@ -8,3 +8,5 @@
 ## Verification
 
 For each milestone add isolated offline loopback/PTY cases and update grouped help, completion, README and release notes. Exercise strict GCC and Clang builds, `make test test-integration test-bundle`, clean builds between compilers, and check the resulting version. Record results below. Keep release tagging, artifact verification, legacy system and graphical terminal checks separate from local testing.
+
+- **v0.11.0:** Local GCC 14.2 smoke, integration and standalone source bundle tests passed. A three-hunk edit of a 78 KB file took one approval. Fixtures covered denial, stale contents, missing/ambiguous/overlapping matches, permissions and local history reset. A separate deterministic loopback check reconstructed 125 synthetic file revisions from their rendered hunks.

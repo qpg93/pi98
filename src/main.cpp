@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.10.1"
+#define PI98_VERSION "0.11.0"
 #endif
 
 namespace {
@@ -171,9 +171,8 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
     current = next;
     conversation.stats = pi98::UsageStats();
     ui.clear_history();
-    if (access)
-        access->details.clear();
     if (access) {
+        access->clear_local();
         if (access->allow_reads)
             std::cerr << "pi98: workspace read permission reset\n";
         access->revoke();
@@ -233,6 +232,14 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             } catch (const std::runtime_error& error) {
                 ui.error(error.what());
             }
+            continue;
+        }
+        if (line == "/changes") {
+            if (!access || access->changes.empty())
+                std::cout << "No recorded file changes.\n";
+            else
+                for (std::size_t i = 0; i < access->changes.size(); ++i)
+                    std::cout << access->changes[i] << '\n';
             continue;
         }
         if (line == "/details" || line == "/details clear") {
@@ -324,7 +331,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 if (access) {
                     access->revoke();
                     access->project.reset();
-                    access->details.clear();
+                    access->clear_local();
                 }
             } catch (const std::runtime_error& error) {
                 ui.error(error.what());
@@ -338,7 +345,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             if (access) {
                 access->revoke();
                 access->project.reset();
-                access->details.clear();
+                access->clear_local();
             }
             conversation = pi98::Conversation();
             active = pi98::Skill();

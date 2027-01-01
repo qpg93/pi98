@@ -117,8 +117,8 @@ def check_review(binary, config, server, color):
         assert b'[a]' in chat.expect(APPROVE)
         chat.write(b'a\r')
         preview = chat.expect(APPROVE)
-        assert b'@@ line 2' in preview and b'- before' in preview and b'+ after\\x1b[2J' in preview
-        assert b'\x1b[2J' not in preview and b'unchanged' not in preview
+        assert b'@@ -1,3 +1,3 @@' in preview and b'- before' in preview and b'+ after\\x1b[2J' in preview
+        assert b'\x1b[2J' not in preview and preview.count(b'  unchanged') == 2
         assert (b'\x1b[31m- before' in preview) == color and (b'\x1b[32m+ after' in preview) == color
         chat.write(b'n\r')
         assert b'not sandboxed' in chat.expect(APPROVE)

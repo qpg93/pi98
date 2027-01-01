@@ -40,6 +40,8 @@ std::string relative_path(std::string path)
 
 namespace {
 
+const std::size_t file_limit = 1024UL * 1024UL;
+
 class Target {
 public:
     explicit Target(const std::string& input) : path_(relative_path(input))
@@ -72,7 +74,7 @@ public:
     std::string read_file() const
     {
         Fd fd(open_file());
-        return read_text(fd.get(), text_limit, true);
+        return read_text(fd.get(), file_limit, true);
     }
 private:
     Fd dir_;
@@ -120,60 +122,54 @@ private:
     Fd fd_;
 };
 
-void diff_lines(std::string& output, const std::string& text, bool added, bool color)
-{
-    for (std::size_t at = 0; at < text.size();) {
-        const std::size_t end = text.find('\n', at);
-        if (color)
-            output += added ? "\033[32m" : "\033[31m";
-        output += added ? "+ " : "- ";
-        output += preview_line(text.substr(at, end - at));
-        if (color)
-            output += "\033[0m";
-        output += '\n';
-        if (end == std::string::npos) {
-            output += "\\ No newline at end of file\n";
-            break;
-        }
-        at = end + 1;
-    }
-}
+struct Replacement {
+    std::size_t start, length;
+    std::string text;
+    bool operator<(const Replacement& other) const { return start < other.start; }
+};
 
-std::string changes(const std::string& old_text, const std::string& new_text, bool color)
+std::string apply_edits(const std::string& source, const picojson::object& args)
 {
-    std::size_t prefix = 0;
-    while (prefix < old_text.size() && prefix < new_text.size() && old_text[prefix] == new_text[prefix])
-        ++prefix;
-    const std::size_t byte_start = prefix;
-    std::size_t suffix = 0;
-    while (suffix < old_text.size() - prefix && suffix < new_text.size() - prefix &&
-           old_text[old_text.size() - suffix - 1] == new_text[new_text.size() - suffix - 1])
-        ++suffix;
-    const std::size_t byte_end = suffix;
-    // Only suppress whole unchanged lines, including their terminators.
-    while (prefix && old_text[prefix - 1] != '\n')
-        --prefix;
-    while (suffix && ((old_text.size() > suffix && old_text[old_text.size() - suffix - 1] != '\n') ||
-                      (new_text.size() > suffix && new_text[new_text.size() - suffix - 1] != '\n')))
-        --suffix;
-    std::ostringstream header;
-    header << "@@ line " << 1 + std::count(old_text.begin(), old_text.begin() + prefix, '\n')
-           << " (byte offset " << prefix << ") @@\n";
-    std::string diff;
-    diff_lines(diff, old_text.substr(prefix, old_text.size() - prefix - suffix), false, color);
-    diff_lines(diff, new_text.substr(prefix, new_text.size() - prefix - suffix), true, color);
-    if (diff.size() > 16UL * 1024UL) {
-        // Preserve small edits within very long lines without hiding changed bytes.
-        const std::string before = preview_text(old_text.substr(byte_start, old_text.size() - byte_start - byte_end));
-        const std::string after = preview_text(new_text.substr(byte_start, new_text.size() - byte_start - byte_end));
-        if (before.size() + after.size() > 16UL * 1024UL)
-            throw std::runtime_error("Change is too large to show in an approval preview");
-        std::ostringstream exact;
-        exact << "Change at byte offset " << byte_start << ":\n--- removed bytes ---\n" << before
-              << "\n--- added bytes ---\n" << after << "\n--- end preview ---";
-        return exact.str();
+    const picojson::object::const_iterator field = args.find("edits");
+    const picojson::array* edits = 0;
+    if (field != args.end()) {
+        if (args.size() != 2 || !field->second.is<picojson::array>())
+            throw std::runtime_error("Supply path and edits or path, oldText and newText, not both");
+        edits = &field->second.get<picojson::array>();
+        if (edits->empty() || edits->size() > 64)
+            throw std::runtime_error("Expected 1 to 64 edits");
+    } else if (args.size() != 3) {
+        throw std::runtime_error("Expected path, oldText and newText");
     }
-    return header.str() + diff + "--- end preview ---";
+    std::vector<Replacement> patches;
+    for (std::size_t i = 0; i < (edits ? edits->size() : 1); ++i) {
+        if (edits && (!(*edits)[i].is<picojson::object>() || (*edits)[i].get<picojson::object>().size() != 2))
+            throw std::runtime_error("Each edit needs only oldText and newText");
+        const picojson::object& pair = edits ? (*edits)[i].get<picojson::object>() : args;
+        const std::string match = argument(pair, "oldText");
+        if (match.empty())
+            throw std::runtime_error("oldText must be nonempty");
+        Replacement patch;
+        patch.start = source.find(match);
+        if (patch.start == std::string::npos || source.find(match, patch.start + 1) != std::string::npos)
+            throw std::runtime_error("oldText must match exactly once in the original file");
+        patch.length = match.size();
+        patch.text = argument(pair, "newText");
+        patches.push_back(patch);
+    }
+    std::sort(patches.begin(), patches.end());
+    std::string result;
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < patches.size(); ++i) {
+        const Replacement& p = patches[i];
+        if (p.start < at)
+            throw std::runtime_error("Edits overlap in the original file");
+        result.append(source, at, p.start - at);
+        result += p.text;
+        at = p.start + p.length;
+    }
+    result.append(source, at, std::string::npos);
+    return result;
 }
 
 std::size_t range_argument(const picojson::object& args, const char* key, std::size_t fallback)
@@ -194,8 +190,11 @@ void save_change(const Target& target, const struct stat& original, bool existed
 {
     StagedFile staged(target.dir());
     staged.save(new_text, existed ? original.st_mode & 0777 : 0600);
-    struct stat current;
-    if (target.metadata(current) != existed || (existed &&
+    const Target live(target.path());
+    struct stat current, parent, now;
+    if (fstat(target.dir(), &parent) != 0 || fstat(live.dir(), &now) != 0 ||
+        parent.st_dev != now.st_dev || parent.st_ino != now.st_ino ||
+        target.metadata(current) != existed || (existed &&
         (current.st_dev != original.st_dev || current.st_ino != original.st_ino ||
          current.st_mode != original.st_mode || target.read_file() != old_text)))
         throw std::runtime_error("File changed after preview; request a new edit");
@@ -244,29 +243,19 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
     if (name == "edit" && !exists)
         throw std::runtime_error("Cannot edit a missing file");
     const std::string old_text = exists ? target.read_file() : "";
-    std::string new_text;
-    if (name == "write") {
-        new_text = argument(args, "content");
-    } else {
-        const std::string old_match = argument(args, "oldText");
-        const std::string new_match = argument(args, "newText");
-        if (old_match.empty())
-            throw std::runtime_error("oldText must be nonempty");
-        const std::size_t at = old_text.find(old_match);
-        if (at == std::string::npos || old_text.find(old_match, at + 1) != std::string::npos)
-            throw std::runtime_error("oldText must match exactly once");
-        new_text = old_text;
-        new_text.replace(at, old_match.size(), new_match);
-    }
-    validate_text(new_text, text_limit);
+    const std::string new_text = name == "write" ? argument(args, "content") : apply_edits(old_text, args);
+    validate_text(new_text, file_limit);
     if (exists && old_text == new_text) {
         activity.summary = "No change needed.";
         return activity.summary;
     }
-    if (!activity.confirm((exists ? "Update " : "Create ") + shown_path + "\n" + changes(old_text, new_text, activity.access.color)))
+    if (!activity.confirm((exists ? "Update " : "Create ") + shown_path + "\n" + change_preview(old_text, new_text, activity.access.color)))
         return "Denied by user; no file was written.";
     save_change(target, original, exists, old_text, new_text);
     activity.summary = exists ? "updated" : "created";
+    activity.access.changes.push_back(activity.summary + " " + shown_path);
+    if (activity.access.changes.size() > 64)
+        activity.access.changes.pop_front();
     return "File saved: " + target.path();
 }
 

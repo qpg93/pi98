@@ -17,7 +17,8 @@ struct ToolAccess {
     bool color;
     unsigned int limit;
     Project project;
-    std::deque<std::string> details;
+    std::deque<std::string> details, changes;
+    void clear_local() { details.clear(); changes.clear(); }
 };
 
 struct ToolActivity {
@@ -37,6 +38,7 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
 void permission_command(ToolAccess* access, const std::string& line);
 std::string native_lookup(const std::string& name, ToolActivity& activity);
 std::string relative_path(std::string path);
+std::string change_preview(const std::string& old_text, const std::string& new_text, bool color);
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string skill_file(const Skill& active, const std::string& path, ToolActivity& activity);

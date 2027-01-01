@@ -132,6 +132,7 @@ void Terminal::help() const
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
+    h.item("/changes", "List the last 64 successful file changes in this chat. Local only; not a Git or shell history.");
     h.item("/details [clear]", "Show or forget local previews of the last eight tool results. They may contain sensitive text.");
     h.item("/tools", "Show available tools, read permissions and the optional call limit.");
     h.item("/skills", "List discovered skills locally.");

@@ -31,14 +31,20 @@ value integer_property(const char* description, double maximum)
     return value(integer);
 }
 
+object text_field()
+{
+    object text;
+    text["type"] = value("string");
+    return text;
+}
+
 value schema(const char* name, const std::string& description, const char* first,
              const char* second = 0, const char* third = 0, const object& optional = object())
 {
     object properties = optional;
     object parameters, function, tool;
     array required;
-    object text;
-    text["type"] = value("string");
+    const object text = text_field();
     const char* const names[] = {first, second, third};
     for (std::size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
         if (names[i]) {
@@ -81,8 +87,23 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
                            "pattern", 0, 0, search_options));
     if (!read_only) {
         tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
-        tools.push_back(schema("edit", "Replace exactly one occurrence of oldText with newText in a UTF-8 workspace file. Requires user approval.",
-                               "path", "oldText", "newText"));
+        object edit_options, replacements, pair, fields;
+        fields["oldText"] = fields["newText"] = value(text_field());
+        pair["type"] = value("object");
+        pair["properties"] = value(fields);
+        array required;
+        required.push_back(value("oldText"));
+        required.push_back(value("newText"));
+        pair["required"] = value(required);
+        pair["additionalProperties"] = value(false);
+        replacements["type"] = value("array");
+        replacements["items"] = value(pair);
+        replacements["minItems"] = value(1.0);
+        replacements["maxItems"] = value(64.0);
+        edit_options = fields;
+        edit_options["edits"] = value(replacements);
+        tools.push_back(schema("edit", "Replace text in one UTF-8 file up to 1 MiB. Supply edits: [{oldText,newText}] or a single oldText and newText, not both. Each oldText must uniquely match the original; no overlaps. One review and atomic save.",
+                               "path", 0, 0, edit_options));
         object bash_options;
         bash_options["timeout"] = integer_property("Command timeout in seconds (default: 30)", 30);
         tools.push_back(schema("bash", "Run a command in the workspace. Requires user approval.",

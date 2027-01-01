@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.10.1
+  ######   ##   #####    #####     Pi98 v0.11.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -335,8 +335,16 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 ### File and command tools
 
 - `read` sends an approved page of a UTF-8 workspace file to the model. Use an optional one-based `offset` and a `limit` in lines. Each page is capped at 2,000 lines or 50 KiB, whichever comes first, and reports the next offset when there is more to read. No single request sends a partial line.
-- `write` creates or replaces a file, and `edit` makes a single exact-text replacement. Both show the affected lines before writing, with red deletions and green additions in the color editor. Small changes on very long lines fall back to an exact byte preview. Changes that cannot be shown in a 16 KiB preview are refused. Both keep the 64 KiB text-file limit. File tools use workspace-relative paths and reject symlinks.
+- `write` creates or replaces a file. `edit` accepts either `oldText` and `newText` or an `edits` array of 1-64 such pairs. Each nonempty `oldText` must match exactly once in the **original** file and the matches must not overlap. Ordering does not matter. A rejected or invalid batch changes nothing. Both tools support UTF-8 files up to 1 MiB; tool argument and request limits still apply. The separate 64 KiB attachment limit is unchanged.
+- Each file gets one review with numbered diff hunks, two lines of surrounding context, and red deletions and green additions in color mode. Pi98 escapes non-ASCII and control bytes. If the diff is too long, an exact byte preview uses original file offsets. A change that cannot fit a 16 KiB preview is refused. After confirmation Pi98 checks the original again and publishes by atomic replacement. Paths must be workspace-relative and cannot traverse links.
+- `/changes` lists the most recent 64 successful Pi98 file changes in memory, not shell actions or changes by other processes. This local list is cleared on `/new`, `/clear`, resume, model selection or exit. It is not sent to the model or saved in snapshots.
 - `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
+
+For example, a model can request two replacements with one approval:
+
+```json
+{"path":"src/main.cpp","edits":[{"oldText":"count = 2;","newText":"count = 3;"},{"oldText":"return 1;","newText":"return 0;"}]}
+```
 
 ## License
 
@@ -367,5 +375,6 @@ The bundled [picojson](third_party/picojson/README.md) retains its own [BSD-2-Cl
 - [Source review and offline performance comparison](docs/2026-12-16T175112Z-source-review-plan.md)
 - [Interactive startup guide](docs/2026-12-16T180200Z-startup-plan.md)
 - [MIT licensing and distribution](docs/2026-12-16T180717Z-mit-license-plan.md)
+- [Coding workflow roadmap](docs/2027-01-01T031759Z-coding-workflow-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
