@@ -252,7 +252,7 @@ def check_undo(f):
         approved(term, 'create', b'Create created.cpp')
         created = f.work / 'created.cpp'
         assert b'Undid' in approved(term, '/undo', b'delete created.cpp')
-        assert not created.exists() and b'No file change' in term.command('/undo')
+        assert not created.exists() and b'file changed' in term.command('/undo')
         approved(term, 'create', b'Create created.cpp')
         term.send('/undo')
         term.expect(APPROVE)

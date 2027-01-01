@@ -212,7 +212,7 @@ void record(ToolAccess& access, const std::string& action, const std::string& pa
         access.changes.pop_front();
 }
 
-void save_change(const Target& target, const struct stat& original, bool existed,
+struct stat save_change(const Target& target, const struct stat& original, bool existed,
                  const std::string& old_text, const std::string& new_text, ToolAccess* access)
 {
     recheck(target, original, existed, old_text);
@@ -225,13 +225,26 @@ void save_change(const Target& target, const struct stat& original, bool existed
     if (result != 0)
         throw std::runtime_error("Could not publish the approved file");
     if (access) {
-        access->undo.path = target.path();
-        access->undo.existed = existed;
-        access->undo.before = old_text;
-        access->undo.after = new_text;
-        access->undo.saved = saved;
+        access->journal.push_back(Undo());
+        Undo& change = access->journal.back();
+        change.path = target.path();
+        change.group = access->group;
+        change.existed = existed;
+        if (existed)
+            change.original = original;
+        change.before = old_text;
+        change.after = new_text;
+        change.saved = saved;
+        access->journal_bytes += change.bytes();
+        while (access->journal.size() > 64 || access->journal_bytes > 8UL * 1024 * 1024) {
+            access->journal_bytes -= access->journal.front().bytes();
+            access->journal.pop_front();
+            if (access->checkpoint && !--access->checkpoint)
+                std::cerr << "Checkpoint expired: undo history limit reached.\n";
+        }
         record(*access, existed ? "updated" : "created", target.path());
     }
+    return saved;
 }
 
 // Exports can be longer than a model edit. Show every byte of the addition
@@ -281,37 +294,128 @@ void export_file(ToolAccess& access, const std::string& path, const std::string&
         std::cout << "Export declined.\n";
         return;
     }
+    ++access.group;
     save_change(target, original, false, "", markdown, &access);
     std::cout << "Exported " << preview_line(target.path()) << '\n';
 }
 
-void undo_change(ToolAccess& access)
+namespace {
+
+void show_diff(const ToolAccess& access, const std::string& arg)
 {
-    if (access.read_only)
-        throw std::runtime_error("Undo blocked by read-only mode");
-    Undo& undo = access.undo;
-    if (undo.path.empty())
-        throw std::runtime_error("No file change to undo in this chat");
-    const Target target(undo.path);
-    struct stat current;
-    if (!target.metadata(current) || !same_file(current, undo.saved) || target.read_file() != undo.after)
-        throw std::runtime_error("Cannot undo: file changed since the last save");
-    const bool approved = undo.existed ? approve("Undo update to " + preview_line(undo.path) + "\n" +
-        change_preview(undo.after, undo.before, access.color), 0) : review_whole(undo.path, undo.after, true);
-    if (!approved) {
-        std::cout << "Undo declined.\n";
-        return;
+    const std::string filter = arg.empty() ? "" : relative_path(arg);
+    bool found = false;
+    for (std::size_t i = 0; i < access.journal.size(); ++i) {
+        const Undo& entry = access.journal[i];
+        if (!filter.empty() && entry.path != filter)
+            continue;
+        found = true;
+        std::cout << "Task " << entry.group << (entry.existed ? " | update " : " | create ") << preview_line(entry.path) << '\n';
+        try {
+            std::cout << change_preview(entry.before, entry.after, access.color) << '\n';
+        } catch (const std::runtime_error&) {
+            std::cout << "[Large addition: " << entry.after.size() << " bytes; preview omitted.]\n";
+        }
     }
-    if (undo.existed) {
-        save_change(target, current, true, undo.after, undo.before, 0);
+    if (!found)
+        std::cout << "No retained changes for this selection.\n";
+}
+
+// Check each current path once and verify intervening versions really form
+// a continuous chain. An external edit between two Pi98 writes is a barrier.
+void preflight(const std::deque<Undo>& journal, std::size_t keep, bool reviewed)
+{
+    std::map<std::string, const Undo*> later;
+    for (std::size_t i = journal.size(); i > keep; --i) {
+        const Undo& u = journal[i - 1];
+        const Undo*& next = later[u.path];
+        if (!next) {
+            const Target target(u.path);
+            struct stat now;
+            if (!target.metadata(now) || !same_file(now, u.saved) || target.read_file() != u.after)
+                throw std::runtime_error(std::string(reviewed ? "File changed after preview: " :
+                    "Cannot undo: file changed since the last save: ") + preview_line(u.path));
+        } else if (!next->existed || !same_file(next->original, u.saved) || next->before != u.after) {
+            throw std::runtime_error("Cannot undo across external changes to " + preview_line(u.path));
+        }
+        next = &u;
+    }
+}
+
+void reverse_last(ToolAccess& access)
+{
+    const Undo& u = access.journal.back();
+    const Target target(u.path);
+    if (u.existed) {
+        const struct stat saved = save_change(target, u.saved, true, u.after, u.before, 0);
+        // Atomic replacement assigned a new inode. Only rebase a predecessor
+        // whose original successor was the exact version we just restored.
+        for (std::size_t i = access.journal.size() - 1; i; --i) {
+            Undo& prior = access.journal[i - 1];
+            if (prior.path == u.path) {
+                if (same_file(prior.saved, u.original) && prior.after == u.before)
+                    prior.saved = saved;
+                break;
+            }
+        }
     } else {
-        recheck(target, current, true, undo.after);
+        recheck(target, u.saved, true, u.after);
         if (unlinkat(target.dir(), target.name().c_str(), 0) != 0)
             throw std::runtime_error("Could not remove the approved file");
     }
-    record(access, "undid", target.path());
-    undo = Undo();
-    std::cout << "Undid " << preview_line(target.path()) << ". Model history was not changed.\n";
+    record(access, "undid", u.path);
+    std::cout << "Undid " << preview_line(u.path) << ". Model history was not changed.\n";
+    access.journal_bytes -= u.bytes();
+    access.journal.pop_back();
+    if (access.checkpoint > access.journal.size() + 1)
+        access.checkpoint = 0;
+}
+
+} // namespace
+
+void journal_command(ToolAccess& access, const std::string& command, const std::string& arg)
+{
+    if (command == "/diff") {
+        show_diff(access, arg);
+        return;
+    }
+    if (access.read_only)
+        throw std::runtime_error("Workspace changes blocked by read-only mode");
+    if (command != "/undo" && !arg.empty())
+        throw std::runtime_error("Usage: /checkpoint or /restore");
+    if (command == "/checkpoint") {
+        access.checkpoint = access.journal.size() + 1;
+        std::cout << "Checkpoint set. Only subsequent Pi98 file saves can be restored.\n";
+        return;
+    }
+    std::size_t count = 1;
+    if (command == "/restore") {
+        if (!access.checkpoint)
+            throw std::runtime_error("No active checkpoint");
+        count = access.journal.size() + 1 - access.checkpoint;
+    } else if (!arg.empty()) {
+        std::istringstream number(arg);
+        if (arg.find_first_not_of("0123456789") != std::string::npos || !(number >> count) || !count || count > 64)
+            throw std::runtime_error("Usage: /undo [1-64]");
+    }
+    if (!count || count > access.journal.size())
+        throw std::runtime_error("No file change to undo at that depth");
+    const std::size_t keep = access.journal.size() - count;
+    preflight(access.journal, keep, false);
+    if (count > 1)
+        std::cout << "Review " << count << " changes, newest first. All approvals required. Publication is per file.\n";
+    for (std::size_t i = access.journal.size(); i > keep; --i) {
+        const Undo& u = access.journal[i - 1];
+        const bool ok = u.existed ? approve("Undo update to " + preview_line(u.path) + "\n" +
+            change_preview(u.after, u.before, access.color), 0) : review_whole(u.path, u.after, true);
+        if (!ok) {
+            std::cout << "Undo declined. No files changed.\n";
+            return;
+        }
+    }
+    preflight(access.journal, keep, true);
+    while (access.journal.size() > keep)
+        reverse_last(access);
 }
 
 std::string argument(const picojson::object& args, const char* key)

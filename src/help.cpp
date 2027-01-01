@@ -79,7 +79,7 @@ void print_help()
     h.item("--usage", "Print reported token counts and context usage on stderr.");
     h.section("Workspace tools");
     h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
-    h.item("--read-only", "Enable terminal tools but block edits, writes, Bash, /git, /export and /undo for this run. Reads still require permission. Sessions are separate.");
+    h.item("--read-only", "Enable terminal tools but block edits, writes, Bash, /git, /export, /undo, /checkpoint and /restore for this run. Reads still require permission. Sessions are separate.");
     h.item("--no-tools", "Use text-only chat, even in a terminal.");
     h.item("--bash-timeout N", "Bash default and maximum seconds per command (1-3600, default 30). Commands still require approval.");
     h.item("--no-live-output", "Hide live Bash output and elapsed notices. Does not disable /log or sending approved results to the model.");
@@ -130,7 +130,7 @@ void Terminal::help() const
     }
     h.section("Permissions");
     h.item("/permissions", "Show the current mode, read grant and trusted lookups.");
-    h.item("/permissions read-only", "Block changes, Bash, /git, /export and /undo. Changing modes revokes all grants.");
+    h.item("/permissions read-only", "Block changes, Bash, /git, /export, /undo, /checkpoint and /restore. Changing modes revokes all grants.");
     h.item("/permissions normal", "Restore per-action approval unless locked by --read-only.");
     h.item("/permissions allow-reads", "Confirm automatic eligible workspace reads for this conversation.");
     h.item("/permissions trust LOOKUP", "Confirm one exact native lookup: pwd, date -u or uname -s. No shell runs.");
@@ -141,7 +141,10 @@ void Terminal::help() const
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
     h.item("/log [page|clear]", "Inspect the last Bash log in local 8 KiB pages, or forget it. Up to 256 KiB retained in memory. Ctrl-C cancels a running command and its task.");
     h.item("/changes", "List the last 64 successful file changes in this chat. Local only; not a Git or shell history.");
-    h.item("/undo", "Review and reverse the last unchanged Pi98 edit, write or export. One step, memory only. Never reverses Bash actions or model history.");
+    h.item("/diff [path]", "Review retained Pi98 file changes by task, not Git or external changes. May show sensitive text.");
+    h.item("/undo [N]", "Review and reverse the last N Pi98 file saves (default 1). Up to 64 steps or 8 MiB in memory. Never reverses Bash or model history.");
+    h.item("/checkpoint", "Mark the current undo depth, replacing the previous marker. No files are copied to disk.");
+    h.item("/restore", "Review all changes since the checkpoint. Refuse conflicts. All approvals precede writes; publication is per file.");
     h.item("/details [clear]", "Show or forget local previews of the last eight tool results. They may contain sensitive text.");
     h.item("/tools", "Show tools, permissions, limits and active .pi98ignore rules. Search supports result pages and filters; grep can opt into regex or ignore case.");
     h.item("/skills", "List discovered skills locally.");

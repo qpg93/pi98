@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.15.0"
+#define PI98_VERSION "0.16.0"
 #endif
 
 namespace {
@@ -329,7 +329,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
         if (line == "/quit")
             break;
         if (command == "/resume" || command == "/sessions" || command == "/rename" || command == "/fork" ||
-            command == "/export" || command == "/undo") {
+            command == "/export" || command == "/undo" || command == "/diff" || command == "/checkpoint" || command == "/restore") {
             try {
                 const std::string arg = command.size() < line.size() ? line.substr(command.size() + 1) : "";
                 if (line.find_first_of("\r\n") != std::string::npos)
@@ -342,17 +342,17 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                     sessions.rename(model, conversation, arg);
                     continue;
                 }
-                if (command == "/undo" || command == "/export") {
+                if (command == "/undo" || command == "/export" || command == "/diff" ||
+                    command == "/checkpoint" || command == "/restore") {
                     if (!access)
                         throw std::runtime_error("Workspace tools are disabled");
-                    if (access->read_only)
-                        throw std::runtime_error("Workspace changes blocked by read-only mode");
-                    if (command == "/export")
+                    if (command == "/export") {
+                        if (access->read_only)
+                            throw std::runtime_error("Workspace changes blocked by read-only mode");
                         pi98::export_file(*access, arg, sessions.markdown(conversation));
-                    else if (line == "/undo")
-                        pi98::undo_change(*access);
-                    else
-                        throw std::runtime_error("Usage: /undo");
+                    } else {
+                        pi98::journal_command(*access, command, arg);
+                    }
                     continue;
                 }
                 if (line == "/resume") {
@@ -440,6 +440,8 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 if (conversation.turns() >= 32)
                     throw std::runtime_error("Conversation limit reached; use /compact or /clear");
                 task.original = line;
+                if (access)
+                    ++access->group;
                 if (line.compare(0, 7, "/skill:") == 0) {
                     const std::size_t space = line.find_first_of(" \t", 7);
                     const std::string name = line.substr(7, space - 7);

@@ -10,14 +10,16 @@
 namespace pi98 {
 
 struct Undo {
-    Undo() : saved(), existed(false) {}
+    Undo() : original(), saved(), group(0), existed(false) {}
+    std::size_t bytes() const { return before.size() + after.size(); }
     std::string path, before, after;
-    struct stat saved;
+    struct stat original, saved;
+    std::size_t group;
     bool existed;
 };
 
 struct ToolAccess {
-    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0), bash_timeout(30) {}
+    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0), bash_timeout(30), journal_bytes(0), group(0), checkpoint(0) {}
     void revoke();
     bool read_only, locked;
     std::set<std::string> trusted;
@@ -27,9 +29,14 @@ struct ToolAccess {
     Project project;
     std::deque<std::string> details, changes;
     std::string log, log_status;
-    Undo undo;
+    std::deque<Undo> journal;
+    std::size_t journal_bytes, group, checkpoint; // Checkpoint is one plus journal depth; zero means unset.
     void clear_log() { log.clear(); log_status.clear(); }
-    void clear_local() { details.clear(); changes.clear(); clear_log(); undo = Undo(); }
+    void clear_local()
+    {
+        details.clear(); changes.clear(); clear_log();
+        journal.clear(); journal_bytes = group = checkpoint = 0;
+    }
 };
 
 struct ToolActivity {
@@ -51,7 +58,7 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
 void permission_command(ToolAccess* access, const std::string& line);
 std::string native_lookup(const std::string& name, ToolActivity& activity);
 std::string relative_path(std::string path);
-void undo_change(ToolAccess& access);
+void journal_command(ToolAccess& access, const std::string& command, const std::string& arg);
 void export_file(ToolAccess& access, const std::string& path, const std::string& markdown);
 std::string change_preview(const std::string& old_text, const std::string& new_text, bool color);
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);

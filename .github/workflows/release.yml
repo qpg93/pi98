@@ -89,11 +89,13 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **File history:** `/diff [path]` reviews changes grouped by task. Use `/undo [N]` or mark `/checkpoint` and `/restore` to review multiple reversals. The journal is memory-only (64 saves or 8 MiB). Publication is per file, not cross-file atomic.
+
           **Context management:** `/context` shows a local estimate by source. Reads share available context and request space, and unchanged pages can refer to earlier approved results in the same task.
 
           **Recovery:** Incomplete model answers no longer count as successful turns. Large tool result bodies may be shortened locally before a continuation or summary to avoid overflowing the request. No automatic retries.
 
-          **Local history:** `/sessions [text]` finds recent compatible chats. `/rename` saves a title, `/fork` branches completed text and resets permissions, and `/export notes.md` reviews a new plaintext workspace file before writing. `/undo` reviews and reverses one unchanged Pi98 file save, never Bash effects. Undo data stays in memory only.
+          **Local history:** `/sessions [text]` finds recent compatible chats. `/rename` saves a title, `/fork` branches completed text and resets permissions, and `/export notes.md` reviews a new plaintext workspace file before writing. `/undo` reverses reviewed Pi98 file saves, never Bash effects. Undo data stays in memory only.
 
           **Project navigation:** Native searches support paging, file and directory filters and an optional workspace `.pi98ignore`. `grep` can enable extended regex and case folding. Tab tries fuzzy filename completion after direct prefix matches. Ignore rules are not access controls.
 
@@ -109,7 +111,7 @@ jobs:
 
           **CentOS 6 and RHEL 6 terminals:** Run `./pi98 --check-terminal` before chat. Prefer a UTF-8 locale and matching GNOME Terminal encoding. Use `--plain` for cursor issues, `--ascii` for missing glyphs, or `--terminal-encoding GBK`, `GB2312` or `GB18030` for a matching legacy terminal. Pipes and sessions remain UTF-8.
 
-          **Permissions:** `--read-only` locks out edits, writes, Bash, `/git`, `/undo` and `/export`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
+          **Permissions:** `--read-only` locks out edits, writes, Bash, `/git`, `/undo`, `/checkpoint`, `/restore` and `/export`. Use `/permissions` to inspect or change modes, `allow-reads` for confirmed workspace reads and `reset` to revoke grants. Only exact `pwd`, `uname -s` and `date -u` can be approved as native lookups. Shell execution always requires approval. Read-only does not disable file disclosure or session storage.
 
           **Terminal feedback:** Color chat now highlights Markdown and fenced code as it arrives. Use `/render off` or `--no-render` to disable highlighting. `/details` shows up to eight local tool previews; `/details clear` forgets them. Model `cost.input` and `cost.output` rates enable cost estimates when complete usage is available.
 

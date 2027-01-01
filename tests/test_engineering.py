@@ -111,6 +111,74 @@ def context(f):
         t.close()
 
 
+def journal(f):
+    a, b = f.work / 'alpha', f.work / 'beta'
+    a.write_text('first\n')
+    b.write_text('extra\n')
+    f.server.cases['pair'] = [[('write', {'path': 'alpha', 'content': 'second\n'}),
+                              ('write', {'path': 'beta', 'content': 'changed\n'})]]
+    f.tool('third', 'write', path='alpha', content='third\n')
+    t = f.chat('--no-session')
+    try:
+        assert b'Checkpoint set' in t.command('/checkpoint')
+        t.send('pair')
+        for _ in range(2):
+            t.expect(APPROVE)
+            t.send('y')
+        t.expect(t.prompt)
+        approved(t, 'third', b'+ third')
+        before = len(f.server.requests)
+        out = t.command('/diff')
+        assert out.count(b'Task 1 |') == 2 and b'Task 2 |' in out
+        assert b'beta' not in t.command('/diff alpha')
+        t.send('/restore')
+        t.expect(APPROVE)
+        t.send('y')
+        t.expect(APPROVE)
+        assert b'declined' in t.command('n')
+        assert a.read_text() == 'third\n' and b.read_text() == 'changed\n'
+        t.send('/undo 2')
+        for _ in range(2):
+            t.expect(APPROVE)
+            t.send('y')
+        assert t.expect(t.prompt).count(b'Undid') == 2
+        assert b.read_text() == 'extra\n' and a.read_text() == 'second\n'
+        approved(t, '/restore', b'+ first')
+        assert a.read_text() == 'first\n' and b'No retained' in t.command('/diff')
+        assert len(f.server.requests) == before
+        t.send('pair')
+        for _ in range(2):
+            t.expect(APPROVE)
+            t.send('y')
+        t.expect(t.prompt)
+        a.write_text('external')
+        assert b'changed since' in t.command('/restore') and b.read_text() == 'changed\n'
+        t.command('/permissions read-only')
+        assert b'blocked' in t.command('/restore')
+        t.command('/new')
+        assert b'No retained' in t.command('/diff')
+        t.command('/permissions normal')
+        t.command('/checkpoint')
+        # Five small approvals on a large file exceed the journal byte cap.
+        a.write_text('step0\n' + 'padding\n' * 115200)
+        f.server.cases['steps'] = [[('edit', {'path': 'alpha', 'oldText': 'step%d' % i,
+                                             'newText': 'step%d' % (i + 1)}) for i in range(5)]]
+        t.send('steps')
+        for _ in range(5):
+            t.expect(APPROVE)
+            t.send('y')
+        assert b'Checkpoint expired' in t.expect(t.prompt)
+        assert b'No active checkpoint' in t.command('/restore')
+        assert t.command('/diff').count(b'update alpha') == 4
+        t.send('/undo 4')
+        for _ in range(4):
+            t.expect(APPROVE)
+            t.send('y')
+        assert t.expect(t.prompt).count(b'Undid') == 4 and a.read_text().startswith('step1\n')
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -118,6 +186,7 @@ def main():
         try:
             limits(f)
             context(f)
+            journal(f)
         finally:
             f.close()
     print('Engineering workflow tests passed')
