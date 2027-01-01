@@ -119,7 +119,7 @@ void Terminal::help() const
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/context", "Estimate tokens by source in current or paused history. No network request; not billing data.");
     h.item("/usage", "Show last-request and cumulative token counts.");
-    h.item("/compact", "Summarize older turns with the current model (one extra request).");
+    h.item("/compact", "Summarize complete older turns. At most one extra request; use /context to check what remains.");
     h.item("/compact on|off", "Toggle automatic summaries, including inside tool loops at 80% context. A ~ marks estimated tokens.");
     h.section("Task control");
     h.item("/tasks", "Show the latest Markdown checklist from a completed answer. Local display only; never runs items, changes permissions or contacts the model.");

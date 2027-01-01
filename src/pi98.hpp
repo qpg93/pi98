@@ -42,6 +42,12 @@ public:
     virtual void end_message() {}
 };
 
+// Raised only during local preflight, before any transport is started.
+class RequestTooLarge : public std::runtime_error {
+public:
+    explicit RequestTooLarge(const std::string& message) : std::runtime_error(message) {}
+};
+
 class RequestCancelled : public std::runtime_error {
 public:
     explicit RequestCancelled(const char* message = "Request cancelled") : std::runtime_error(message) {}

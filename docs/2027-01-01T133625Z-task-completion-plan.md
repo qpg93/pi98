@@ -11,6 +11,8 @@ The v0.18.1-v0.20 milestones shipped. The next measure of progress is whether a 
 
 Each version gets offline smoke, loopback/PTY and standalone bundle checks, updated documentation, then separate GCC and Clang CI on the release commit before its annotated tag. Verify both downloads and compare the published script with the tagged source. Keep real EL6 and graphical terminal checks separate and start them when hosts become available.
 
+- **v0.20.1:** GCC 14.2 smoke, loopback/PTY integration and the standalone bundle passed. Two JSONL files of 35,100 bytes each now take one summary request at 32K in both transports with automatic and manual compaction, followed by a successful 16,000-byte attachment. Also tested a shorter complete prefix selected locally, zero requests for an irreducible turn, cancellation, invalid summaries and mid-task call/result preservation.
+
 ## Later candidates
 
 - v0.24: terminal history search, multiline drafts, paste, completion and compact review with plain fallback.

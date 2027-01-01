@@ -184,8 +184,6 @@ std::string timeout_message(const CurlReport& report, const Model& model, bool p
 
 std::string request(const pi98::Model& model, const std::string& json, EventStream* stream, TextSink* monitor)
 {
-    if (json.size() > 1024UL * 1024UL)
-        throw std::runtime_error("The conversation exceeds the 1 MiB request limit; start a new chat");
     const double started = model.verbose ? clock_seconds() : 0;
     if (model.verbose)
         std::cerr << "[request] " << (stream ? "stream" : "buffered") << " | JSON bytes: " << json.size() << '\n';
@@ -371,13 +369,15 @@ Reply complete(const Model& model, const picojson::array& messages,
             error << "Estimated input fills contextWindow: " << meter(input, model.context_window, true)
                   << " of " << model.context_window << " tokens; need " << reserve
                   << " for output. Request not sent. Shorten the prompt, use @path#L1-L20 or compact history.";
-            throw std::runtime_error(error.str());
+            throw RequestTooLarge(error.str());
         }
         if (available < cap)
             output = field + picojson::value(static_cast<double>(static_cast<unsigned int>(available))).serialize() + ",";
     }
     if (cap)
         body.insert(1, output);
+    if (body.size() > 1024UL * 1024UL)
+        throw RequestTooLarge("The conversation exceeds the 1 MiB request limit; start a new chat");
     if (monitor)
         monitor->begin(input);
     if (stream) {

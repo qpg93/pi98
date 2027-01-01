@@ -53,6 +53,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_workflow.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_engineering.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_reliability.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_completion.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -90,6 +91,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Compaction:** Summaries no longer double-escape JSON-heavy text. Local preflight can select fewer complete older turns before a single paid request, without retrying requests or replaying tools.
+
           **Large projects:** Repeated deep reads and paged searches reuse bounded task-local line offsets and match counts after rechecking files. `--no-read-cache` disables reuse, including unchanged pages. Fuzzy completion skips unnecessary metadata lookups when file types are available. Ctrl-C cancels an active native search and its task without sending partial results.
 
           **Scoped read grants:** At eligible prompts use `f` for one file, `d` for the displayed subtree, `t` for all eligible reads in this task or `a` for all eligible reads in this conversation. `/permissions allow-read src/` reviews a path, `/permissions` lists grants and `/permissions reset` revokes them. Grants are memory-only and never authorize writes, shell commands or hidden paths.
