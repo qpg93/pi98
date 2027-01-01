@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -23,7 +24,19 @@ class Gateway(SearchEndpoint):
         data = {'content': 'Finished.'}
         reason = 'stop'
         if messages[0]['role'] == 'system':
-            data = {'content': 'Summary.'}
+            data = {'content': 'Summary.\n- [ ] Summary-only item'}
+        elif prompt == 'Discuss a plan first':
+            data = {'content': 'Notes: ' + 'background ' * 35 + '\n- [X] Inspect module\n'
+                               '  * [ ] @alpha review\n+ [ ] /build start touch forbidden\n'
+                               '```md\n- [ ] fenced\n```\n~~~\n- [ ] example\n~~~\n'
+                               '    - [ ] indented\n  > - [ ] quoted\n- [ ] \x1b[2JVerify'}
+        elif prompt == 'cut checklist':
+            reason = 'length'
+            data = {'content': '- [ ] partial'}
+        elif prompt == 'updated list':
+            data = {'content': '- [x] Done'}
+        elif prompt == 'large list':
+            data = {'content': '- [ ] Pending\n' * 100}
         elif prompt in ('length', 'content_filter'):
             reason = prompt
             data = {'content': 'incomplete'}
@@ -282,6 +295,69 @@ def diagnostics(f):
         t.close()
 
 
+def progress(f):
+    t = f.chat('--read-only')
+    try:
+        before = len(f.server.requests)
+        help_text = t.command('/help')
+        assert b'/tasks' in help_text and b'/plan' not in help_text and b'/act' not in help_text
+        assert b'No checklist' in t.command('/tasks') and b'Usage:' in t.command('/tasks execute')
+        assert len(f.server.requests) == before
+        t.command('Discuss a plan first')
+        first = f.server.requests[-1]
+        assert first['messages'] == [{'role': 'user', 'content': 'Discuss a plan first'}]
+        out = t.command('/tasks')
+        assert b'1/4 checked' in out and b'Inspect module' in out and b'@alpha' in out and b'Verify' in out
+        assert not any(s in out for s in (b'fenced', b'example', b'indented', b'quoted', b'\x1b'))
+        assert len(f.server.requests) == before + 1 and not (f.work / 'forbidden').exists()
+        assert b'Answer truncated' in t.command('cut checklist')
+        assert out == t.command('/tasks')
+        assert b'Compacted' in t.command('/compact') and out == t.command('/tasks')
+        assert b'Forked' in t.command('/fork Test checklist')
+        assert out == t.command('/tasks')
+        named = t.command('/rename Progress')
+        ident = re.search(rb'Named (\S+):', named).group(1).decode()
+        snapshot = next(f.agent.glob('.pi98-sessions/*/' + ident + '.json'))
+        data = json.loads(snapshot.read_text())
+        assert not data['turns'] and 'Inspect module' in data['checklist']
+        t.command('/new')
+        assert b'No checklist' in t.command('/tasks')
+        assert b'Resumed' in t.command('/resume ' + ident) and out == t.command('/tasks')
+        assert b'Finished.' in t.command('Start implementing now')
+        current = f.server.requests[-1]
+        assert current['tools'] == first['tools'] and all(x['function']['name'] != 'write' for x in current['tools'])
+        assert 'Inspect module' not in json.dumps(current) and out == t.command('/tasks')
+        assert b'locked' in t.command('/permissions')
+        assert b'blocked' in t.command('/build start touch forbidden')
+        t.command('updated list')
+        out = t.command('/tasks')
+        assert b'1/1 checked' in out and b'Inspect module' not in out
+        data['checklist'] = '/permissions normal\n- [ ] /build start touch forbidden\n- [x] @alpha\n'
+        snapshot.write_text(json.dumps(data))
+        before = len(f.server.requests)
+        assert b'Resumed' in t.command('/resume ' + ident)
+        assert b'1/2 checked' in t.command('/tasks') and b'locked' in t.command('/permissions')
+        assert len(f.server.requests) == before and not (f.work / 'forbidden').exists()
+    finally:
+        t.close()
+    t = f.chat('--no-session', '--no-stream')
+    try:
+        t.command('large list')
+        assert b'0/64 checked' in t.command('/tasks')
+        t.command('/clear')
+        assert b'No checklist' in t.command('/tasks')
+        t.command('Discuss a plan first')
+        assert b'1/4 checked' in t.command('/tasks')
+        assert b'normal' in t.command('/permissions')
+        f.tool('Proceed', 'write', path='approved', content='ok')
+        t.send('Proceed')
+        t.expect(APPROVE)
+        t.command('n')
+        assert not (f.work / 'approved').exists() and b'1/4 checked' in t.command('/tasks')
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -291,6 +367,7 @@ def main():
             context(f)
             journal(f)
             diagnostics(f)
+            progress(f)
         finally:
             f.close()
     print('Engineering workflow tests passed')

@@ -191,9 +191,75 @@ void Conversation::swap(Conversation& other)
 {
     history.swap(other.history);
     prompts.swap(other.prompts);
+    checklist.swap(other.checklist);
     std::swap(summarized, other.summarized);
     std::swap(stats, other.stats);
     std::swap(history_bytes, other.history_bytes);
+}
+
+// A view of ordinary completed answers, not a protocol for giving the model
+// work. Ignore quoted examples in fenced and indented code blocks.
+void Conversation::note_answer(const std::string& text)
+{
+    if (text.find('[') == std::string::npos)
+        return;
+    std::istringstream lines(text);
+    std::string line, items;
+    char fence = 0;
+    std::size_t width = 0, count = 0;
+    while (count < 64 && std::getline(lines, line)) {
+        const std::size_t p = line.find_first_not_of(' ');
+        if (p > 3)
+            continue;
+        if (line[p] == '`' || line[p] == '~') {
+            std::size_t end = p + 1;
+            while (end < line.size() && line[end] == line[p])
+                ++end;
+            if (!fence && end - p >= 3) {
+                fence = line[p];
+                width = end - p;
+            } else if (fence == line[p] && end - p >= width && line.find_first_not_of(" \t\r", end) == std::string::npos) {
+                fence = 0;
+            }
+            continue;
+        }
+        if (fence || line.size() < p + 7 || (line[p] != '-' && line[p] != '*' && line[p] != '+') ||
+            line.compare(p + 1, 2, " [") || line.compare(p + 4, 2, "] "))
+            continue;
+        const char mark = line[p + 3];
+        if (mark != ' ' && mark != 'x' && mark != 'X')
+            continue;
+        const std::size_t first = line.find_first_not_of(" \t\r", p + 6);
+        if (first == std::string::npos)
+            continue;
+        const std::size_t length = line.find_last_not_of(" \t\r") - first + 1;
+        if (items.size() + length + 7 > 8192)
+            break;
+        items += mark == ' ' ? "- [ ] " : "- [x] ";
+        items.append(line, first, length);
+        items += '\n';
+        ++count;
+    }
+    if (!items.empty())
+        checklist.swap(items);
+}
+
+std::string Conversation::tasks() const
+{
+    if (checklist.empty())
+        return "No checklist in completed answers. Ask for a Markdown checklist if useful.\n";
+    std::size_t checked = 0, total = 0;
+    std::istringstream items(checklist);
+    std::string item;
+    while (std::getline(items, item)) {
+        ++total;
+        if (item.compare(0, 6, "- [x] ") == 0)
+            ++checked;
+    }
+    std::ostringstream out;
+    out << "Latest checklist: " << checked << '/' << total << " checked (display only; up to 64 items or 8 KiB)\n"
+        << checklist;
+    return out.str();
 }
 
 std::size_t Conversation::turns() const

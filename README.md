@@ -4,10 +4,10 @@ An independent, [Pi](https://github.com/earendil-works/pi)-inspired coding CLI f
 
 Pi98 supports streaming chat, local Agent Skills, workspace tools and private local sessions with OpenAI-compatible chat endpoints. It reads Pi's model configuration but does not share Pi's session format or extension runtime.
 
-[Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
+[Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Planning](#planning-in-ordinary-chat) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Build logs](#local-builds-and-diagnostics) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.17.0
+  ######   ##   #####    #####     Pi98 v0.18.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -124,6 +124,14 @@ Set the referenced environment variable in your shell without putting its value 
 
 The last command starts terminal chat; workspace tools are enabled by default in a terminal. Use `--no-tools` for a text-only endpoint, `/clear` to reset the conversation and read grant, and `/quit` to leave. Piped stdin instead supplies one prompt, including newlines. `--provider ID` and `--model ID` override the defaults. If there is only one provider or model, its corresponding default can be omitted. The config check validates settings and resolves credentials without calling the endpoint.
 
+### Planning in ordinary chat
+
+Ask for the workflow you want, for example: `Inspect the failing test and suggest a fix. Do not change files yet.` Follow up with feedback or `Apply the smaller fix and run the test.` There is no Plan/Act switch, automatic intent detection or required planning step. A request to wait is guidance, not an access control. Use `--read-only` for a locked session or `/permissions read-only` to block changes and commands until you explicitly return to normal permissions. In normal mode each change and shell command still requires approval. Reusable conventions can live in a skill or project instructions.
+
+`/tasks` is an optional **local view**, not a task runner. Ask for a Markdown checklist and it shows the latest completed answer containing items like `- [x] Reproduce` and `- [ ] Verify`. It recognizes `-`, `*` and `+` bullets outside fenced code, with up to three leading spaces, at most 64 items and 8 KiB. A newer checklist replaces it; other replies leave it alone. Check marks reflect the answer, not verified actions. `/tasks` makes no request, starts nothing and grants no permissions.
+
+The view follows the conversation through compaction, fork and resume. Compacted snapshots can retain the checklist separately as plaintext even when the original answer has been summarized. It is not added to requests or exports as a separate field. Ordinary answers and summaries may still contain the same text. `/new` clears the active view; `--no-session` keeps it in memory only.
+
 ### Local sessions
 
 Interactive chat saves a snapshot after each successful turn or manual compaction. Each new invocation starts fresh unless you ask to resume. To avoid reading or writing snapshots for an entire run, start `./pi98 --no-session`.
@@ -147,7 +155,7 @@ Snapshots live in `<agent-dir>/.pi98-sessions/` (normally `~/.pi/agent/.pi98-ses
 
 `/export` saves the title, summary if present, original prompts and final answers in literal Markdown blocks. The path must be a **new** workspace-relative `.md` file. Pi98 shows escaped pages of the proposed text and requires approval of every page before creating the file (0600; maximum 1 MiB). Declining any page cancels the export. This does not contact the model. Export requires sessions and writable tool mode. **The file is plaintext in your workspace**, outside the private session store. Later workspace reads, searches or source control could disclose it.
 
-**These are plaintext files, not an encrypted vault.** Snapshots contain an optional local title, original prompts, final answers and any compacted summary, which can themselves include sensitive information. Pi98 omits expanded skill instructions, project context, attached file bodies, intermediate tool calls and results, and separate thinking fields. Answers and summaries can still quote that content. Resume resets usage, active skill, input recall and approvals. It does not run commands or undo workspace changes. The next prompt sends the restored text to the selected endpoint. To remove snapshots, close Pi98 and delete the corresponding local JSON files.
+**These are plaintext files, not an encrypted vault.** Snapshots contain original prompts and final answers. They can also contain a title, a compacted summary and a retained checklist. All of these can include sensitive information. Pi98 omits expanded skill instructions, project context, attached file bodies, intermediate tool calls and results, and separate thinking fields. Answers and summaries can still quote that content. Resume resets usage, active skill, input recall and approvals. It does not run commands or undo workspace changes. The next prompt sends the restored conversation and summary, not the local title or separate checklist, to the selected endpoint. To remove snapshots, close Pi98 and delete the corresponding local JSON files.
 
 ### Terminal editor
 
@@ -375,6 +383,12 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - `bash` shows the full command before running it with `/bin/bash` from the workspace in a minimal environment. The default and maximum timeout is 30 seconds. Set `./pi98 --bash-timeout 300` for longer builds (1-3600 seconds); the model can request a shorter timeout, not raise this ceiling. The approval shows the actual limit. **Bash is not sandboxed:** an approved command can access anything your user can access. Stopping its process group cannot reverse side effects or guarantee that detached descendants stop.
 - Foreground Bash commands show elapsed time and up to the first 4 KiB of escaped output on stderr. `--no-live-output` hides this progress only. Pi98 sends the exit status and up to 32 KiB of combined stdout and stderr to the model, keeping the beginning and end when truncated. A timeout still reports a result; Ctrl-C cancels instead. Output can include secrets and consume billable context.
 
+For example, a model can request two replacements with one approval:
+
+```json
+{"path":"src/main.cpp","edits":[{"oldText":"count = 2;","newText":"count = 3;"},{"oldText":"return 1;","newText":"return 0;"}]}
+```
+
 ### Local builds and diagnostics
 
 Use `/build start make -j2` to review and launch one background Bash command while you keep chatting. This is a **user command**, not a model tool. It uses the same workspace, minimal environment and `--bash-timeout` (default 30 seconds), without live output or automatic disclosure. Builds are not sandboxed and may modify files while you work. Do not put secrets in the command. Use `/build` for status, `/build cancel` to stop the group. Timeouts work even while Pi98 waits for input. Resetting permissions, switching permission mode or model, clearing, resuming, forking or exiting stops the build and drops any uncollected output. Detached processes and earlier changes may remain.
@@ -382,12 +396,6 @@ Use `/build start make -j2` to review and launch one background Bash command whi
 - `/build`, `/errors` and `/log` collect finished builds. `/log list` lists the last four collected Bash or build logs (up to 256 KiB each, head and tail, memory only). `/log 2` shows page two of the latest log; `/log #3 2` selects log 3. Pages are 8 KiB before escaping. `/log clear` forgets collected logs, not a running build, previous tool results, `/details` or scrollback. Logs also clear with `/changes`.
 - `/errors [#ID]` shows `file:line:` and `file:line:column:` diagnostics without opening files. `/log #3 find undefined reference` searches for a case-sensitive literal. Both show up to 50 matches with bounded line previews. Numbers after `#ID:` count lines in the retained excerpt, not the original full stream.
 - `/log #3 send 2` asks before sending exactly the displayed page and status with the current conversation for a **text-only** explanation. Tools and file-reference expansion are disabled for that turn. This may incur charges; review the text for secrets. The page stays in active history and can be sent again with later requests. Snapshots store the original slash command rather than the raw page, but answers and summaries may quote it. Other log commands are local.
-
-For example, a model can request two replacements with one approval:
-
-```json
-{"path":"src/main.cpp","edits":[{"oldText":"count = 2;","newText":"count = 3;"},{"oldText":"return 1;","newText":"return 0;"}]}
-```
 
 ## License
 

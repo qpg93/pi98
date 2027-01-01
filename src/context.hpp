@@ -33,6 +33,9 @@ struct Conversation {
     void swap(Conversation& other);
     picojson::array history;
     std::vector<std::string> prompts;
+    std::string checklist; // Local display only, never appended to model history.
+    void note_answer(const std::string& text);
+    std::string tasks() const;
     UsageStats stats;
     void set_summary(const std::string& text);
     bool summarized;

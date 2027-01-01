@@ -121,6 +121,7 @@ void Terminal::help() const
     h.item("/compact", "Summarize older turns with the current model (one extra request).");
     h.item("/compact on|off", "Toggle automatic summaries, including inside tool loops at 80% context. A ~ marks estimated tokens.");
     h.section("Task control");
+    h.item("/tasks", "Show the latest Markdown checklist from a completed answer. Local display only; never runs items, changes permissions or contacts the model.");
     h.item("/continue", "Send a new request from a paused task, retaining completed tool results.");
     h.item("/discard", "Forget a paused task without undoing completed actions.");
     if (enabled_) {

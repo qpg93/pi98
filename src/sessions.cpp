@@ -152,8 +152,12 @@ value snapshot(const Conversation& chat, const std::string& scope, const std::st
     }
     result["version"] = value(1.0);
     result["scope"] = value(scope);
-    if (chat.summarized)
+    if (chat.summarized) {
         result["summary"] = chat.history[1].get("content");
+        // The original answer may no longer be in the retained turns.
+        if (!chat.checklist.empty())
+            result["checklist"] = value(chat.checklist);
+    }
     result["turns"] = value(completed_turns(chat));
     return value(result);
 }
@@ -226,8 +230,14 @@ Conversation restore(const value& saved, const std::string& scope)
         text(saved.get("scope")) != scope || !saved.get("turns").is<array>())
         throw std::runtime_error("Invalid or incompatible session");
     Conversation chat;
-    if (!saved.get("summary").is<picojson::null>())
+    if (!saved.get("summary").is<picojson::null>()) {
         chat.set_summary(text(saved.get("summary")));
+        const value& items = saved.get("checklist");
+        if (!items.is<picojson::null>()) {
+            validate_text(text(items), 8192);
+            chat.note_answer(text(items));
+        }
+    }
     const array& turns = saved.get("turns").get<array>();
     if (turns.size() > 32 || (!chat.summarized && turns.empty()))
         throw std::runtime_error("Invalid session length");
@@ -236,7 +246,9 @@ Conversation restore(const value& saved, const std::string& scope)
             throw std::runtime_error("Invalid session turn");
         chat.prompts.push_back(text(it->get("user")));
         chat.history.push_back(message("user", chat.prompts.back()));
-        chat.history.push_back(message("assistant", text(it->get("assistant"))));
+        const std::string& answer = text(it->get("assistant"));
+        chat.history.push_back(message("assistant", answer));
+        chat.note_answer(answer);
     }
     return chat;
 }

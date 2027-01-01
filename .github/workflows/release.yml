@@ -89,6 +89,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Progress without modes:** Ask for a plan or a change in ordinary chat. `/tasks` shows the latest completed Markdown checklist locally, including after compaction, fork and resume. A compacted plaintext snapshot may retain the list. It cannot run work or grant permissions. Use `--read-only` to lock out changes and commands.
+
           **Build diagnostics:** `/build start COMMAND` starts one explicitly approved background Bash command. Use `/build` or `/build cancel` for control. `/errors`, `/log list` and `/log find TEXT` inspect up to four local logs. `/log send PAGE` reviews a page before a potentially billable, text-only request. No automatic submission or execution from logs.
 
           **File history:** `/diff [path]` reviews changes grouped by task. Use `/undo [N]` or mark `/checkpoint` and `/restore` to review multiple reversals. The journal is memory-only (64 saves or 8 MiB). Publication is per file, not cross-file atomic.
@@ -123,7 +125,7 @@ jobs:
 
           **Help:** Use `pi98 -h` or `pi98 --help` for grouped options, indented descriptions and examples. `/help` lists commands and editor keys.
 
-          Interactive chat saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Only the optional local title, original user input, final answers and compacted summaries are saved. Permissions and tool results are not restored.
+          Interactive chat saves private local snapshots. Use `pi98 -c` to continue, `/resume` to list sessions, `/resume <id>` to load one and `/new` to start fresh. Use `--no-session` for sensitive conversations. Snapshots contain original user input, final answers and, when present, a title, compacted summary and retained checklist. Permissions and tool results are not restored.
 
           `/thinking on` displays provider-returned reasoning separately. `/usage` reports token counts and the latest context snapshot. `/compact` summarizes older turns with the current model without tools. Automatic compaction may make an additional billable request; use `--no-auto-compact` or `/compact off` to disable it. For one-shot prompts, `--show-thinking` and `--usage` use stderr.
 

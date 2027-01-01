@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.17.0"
+#define PI98_VERSION "0.18.0"
 #endif
 
 namespace {
@@ -117,6 +117,8 @@ void answer(const pi98::Model& model, pi98::Task& task, const Options& options,
     pi98::UsageStats* stats = ui || options.usage ? &conversation.stats : 0;
     const std::string reply = pi98::run_turn(model, task, access, automatic, &active,
                                              options.stream, output, stats);
+    if (ui)
+        conversation.note_answer(reply);
     if (!options.stream) {
         output.delta(reply);
         output.end_message();
@@ -281,6 +283,13 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             if (line != "/render")
                 options.render = line == "/render on";
             std::cout << "Reply highlighting: " << (options.render && ui.color() ? "on" : "off") << '\n';
+            continue;
+        }
+        if (command == "/tasks") {
+            if (line == command)
+                pi98::Renderer::plain(conversation.tasks(), std::cout);
+            else
+                ui.error("Usage: /tasks");
             continue;
         }
         if (command == "/context") {
