@@ -19,3 +19,5 @@ The v0.18.0 loopback baseline for a 32,000-token window and three 50 KiB files w
 ## Verification and results
 
 For each milestone run offline smoke, loopback/PTY integration and standalone bundle checks. Verify the release commit with GCC and Clang CI before a separate annotated tag. Publish in order, verify checksums and compare the downloaded script with the tagged source. Record measured results and untested environments here.
+
+- **v0.18.1:** GCC 14.2 smoke, integration and standalone bundle checks passed locally. With three 50 KiB attachments in a 32,000-token window the loopback server received zero requests in both transports, with and without an explicit output cap. Exact line selections succeeded without sending unselected lines. Checked invalid ranges, quoted names, project and skill text, output headroom, provider defaults and a one-shot pipe. Kept the 1,000-token threshold test text-only and used a 4,000-token window for tool fixtures because the tool schema alone exceeds 1,000 estimated tokens.

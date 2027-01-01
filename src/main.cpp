@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.18.0"
+#define PI98_VERSION "0.18.1"
 #endif
 
 namespace {
@@ -129,7 +129,9 @@ void answer(const pi98::Model& model, pi98::Task& task, const Options& options,
 
 std::string use_skill(const pi98::Skill& skill, const std::string& request)
 {
-    std::cerr << "pi98: sending skill " << skill.name << " from " << pi98::preview_line(skill.path) << '\n';
+    std::cerr << "pi98: sending skill " << skill.name << " from " << pi98::preview_line(skill.path)
+              << " (~" << static_cast<std::size_t>(pi98::estimate_tokens(picojson::value(skill.instructions).serialize()))
+              << " tokens)\n";
     return pi98::skill_prompt(skill, request);
 }
 

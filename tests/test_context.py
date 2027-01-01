@@ -39,7 +39,7 @@ class ContextEndpoint(Endpoint):
                 reason = 'length'
         elif prompt == 'large':
             text = 'x' * 400
-            usage['prompt_tokens'] = 792
+            usage['prompt_tokens'] = 3192
         elif prompt == 'missing':
             usage = {'total_tokens': -1, 'prompt_tokens': 'invalid'}
         elif prompt == 'seed':
@@ -87,13 +87,13 @@ def exercise(binary, root, server, flags):
         terminal.expect(Terminal.prompt)
         usage = terminal.command('/usage')
         assert b'Requests: 3' in usage and b'Reported tokens: input 36, output 24, total 60' in usage
-        assert b'20/1000 (2%)' in usage
+        assert b'20/4000' in usage
         assert b'Visible trace' in terminal.command('recent')
         report = terminal.command('/compact')
         assert b'kept 2 recent turns' in report and b'Visible trace' not in report
         req = server.requests[-1]
         assert 'tools' not in req and 'seed' in req['messages'][1]['content'] and 'recent' not in req['messages'][1]['content']
-        assert b'Context snapshot: ?/1000' in terminal.command('/usage')
+        assert b'Context snapshot: ?/4000' in terminal.command('/usage')
         terminal.command('after')
         history = server.requests[-1]['messages']
         assert history[1] == {'role': 'assistant', 'content': 'Summary marker.'}
@@ -157,7 +157,7 @@ def main():
         saved_json(os.path.join(root, 'models.json'), {'providers': {'fixture': {
             'api': 'openai-completions', 'baseUrl': 'http://127.0.0.1:%d/v1' % server.server_port,
             'compat': {'supportsUsageInStreaming': False}, 'models': [
-                {'id': 'demo', 'contextWindow': 1000, 'compat': {'supportsUsageInStreaming': True}},
+                {'id': 'demo', 'contextWindow': 4000, 'compat': {'supportsUsageInStreaming': True}},
                 {'id': 'legacy'}]}}})
         saved_json(os.path.join(root, 'settings.json'), {'defaultModel': 'demo'})
         binary = os.path.abspath(sys.argv[1])
@@ -166,7 +166,7 @@ def main():
         chat = Chat(binary, root, flags=('--no-auto-compact',))
         try:
             chat.ready()
-            assert b'ctx 800 (80%)' in chat.enter(b'large')
+            assert b'ctx 3200 (80%)' in chat.enter(b'large')
             assert b'Auto-compacting' not in chat.enter(b'next')
             assert b'Requests: 2' in chat.enter(b'/us\t')
             chat.enter(b'/compact on')

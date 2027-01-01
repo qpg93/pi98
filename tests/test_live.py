@@ -38,7 +38,7 @@ class Gateway(Endpoint):
                 reason = 'length'
         elif prompt in ('read', 'slow', 'loop') and (prompt == 'loop' or len(messages) == 1) or (
                 self.server.loop and messages[-1]['role'] == 'tool'):
-            count = 800 if prompt == 'read' else 20
+            count = 3200 if prompt == 'read' else 20
             call = {'id': str(len(messages)), 'index': 0, 'type': 'function',
                     'function': {'name': 'read', 'arguments': '{"path":"data.txt"}'}}
             body = {'tool_calls': [call]}
@@ -64,7 +64,7 @@ def run(binary, root, server):
             assert req[field] == limit
         else:
             assert 0 < req[field] < limit and 'max_tokens' not in req
-    app = Chat(binary, root, flags=('--context-window', '1000'))
+    app = Chat(binary, root, flags=('--context-window', '1000', '--no-tools'))
     try:
         app.ready()
         usage = app.enter(b'/usage')
@@ -72,7 +72,12 @@ def run(binary, root, server):
         assert b'Auto-compacting' not in app.enter(b'below')
         app.enter(b'/clear')
         assert b'Auto-compacting' in app.enter(b'missing')
-        app.enter(b'/clear')
+    finally:
+        app.close()
+    # The tool schema alone exceeds the 1000-token text-only window.
+    app = Chat(binary, root, flags=('--context-window', '4000'))
+    try:
+        app.ready()
         server.gate.clear()
         app.write(b'slow\r')
         app.expect(END)

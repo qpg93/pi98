@@ -3,6 +3,7 @@
 #include "local.hpp"
 #include "stream.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -354,19 +355,29 @@ Reply complete(const Model& model, const picojson::array& messages,
         append_json(body, tools);
     }
     body += '}';
-    const double input = estimate_tokens(body);
-    if (model.max_tokens) {
-        unsigned int cap = model.max_tokens;
-        if (model.context_window) {
-            const double available = model.context_window - input;
-            if (available < 1)
-                throw std::runtime_error("Estimated input fills contextWindow; shorten the prompt or compact history");
-            if (available < cap)
-                cap = static_cast<unsigned int>(available);
+    // The input window and the optional output field are independent. Check
+    // the same serialized request for chat, tools, summaries and one-shot use.
+    unsigned int cap = model.max_tokens;
+    const std::string field = cap ? picojson::value(model.max_tokens_field).serialize() + ":" : "";
+    std::string output = cap ? field + picojson::value(static_cast<double>(cap)).serialize() + "," : "";
+    const double input = estimate_tokens(body) + estimate_tokens(output);
+    if (model.context_window) {
+        unsigned int reserve = std::max(1U, std::min(1024U, model.context_window / 10));
+        if (cap)
+            reserve = std::min(reserve, cap);
+        const double available = model.context_window - input;
+        if (available < reserve) {
+            std::ostringstream error;
+            error << "Estimated input fills contextWindow: " << meter(input, model.context_window, true)
+                  << " of " << model.context_window << " tokens; need " << reserve
+                  << " for output. Request not sent. Shorten the prompt, use @path#L1-L20 or compact history.";
+            throw std::runtime_error(error.str());
         }
-        body.insert(1, picojson::value(model.max_tokens_field).serialize() + ":" +
-                    picojson::value(static_cast<double>(cap)).serialize() + ",");
+        if (available < cap)
+            output = field + picojson::value(static_cast<double>(static_cast<unsigned int>(available))).serialize() + ",";
     }
+    if (cap)
+        body.insert(1, output);
     if (monitor)
         monitor->begin(input);
     if (stream) {

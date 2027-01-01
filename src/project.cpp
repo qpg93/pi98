@@ -36,10 +36,45 @@ bool space(char c)
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
-// Never scan skill bodies, restored prompts, file contents or model output.
-std::vector<std::string> references(const std::string& prompt)
+struct Reference {
+    std::string path, range;
+    bool operator==(const Reference& other) const { return path == other.path && range == other.range; }
+};
+
+std::size_t line_number(const std::string& text)
 {
-    std::vector<std::string> files;
+    std::istringstream in(text);
+    std::size_t n;
+    if (text.find_first_not_of("0123456789") != std::string::npos || !(in >> n) || !n || n > read_range_max)
+        throw std::runtime_error("Expected an inclusive line range such as @path#L1-L20");
+    return n;
+}
+
+std::string select_lines(const std::string& text, const std::string& range)
+{
+    if (range.empty())
+        return text;
+    const std::size_t dash = range.find("-L");
+    const std::size_t first = line_number(range.substr(2, dash - 2));
+    const std::size_t last = dash == std::string::npos ? first : line_number(range.substr(dash + 2));
+    if (last < first)
+        throw std::runtime_error("Reversed attachment line range");
+    std::size_t start = 0, end = 0;
+    for (std::size_t n = 1; n <= last; ++n) {
+        if (end >= text.size())
+            throw std::runtime_error("Attachment line range extends beyond the file");
+        if (n == first)
+            start = end;
+        const std::size_t newline = text.find('\n', end);
+        end = newline == std::string::npos ? text.size() : newline + 1;
+    }
+    return text.substr(start, end - start);
+}
+
+// Never scan skill bodies, restored prompts, file contents or model output.
+std::vector<Reference> references(const std::string& prompt)
+{
+    std::vector<Reference> files;
     for (std::size_t pos = 0; (pos = prompt.find('@', pos)) != std::string::npos;) {
         const std::size_t start = pos++;
         if ((start && !space(prompt[start - 1])) || pos == prompt.size() || space(prompt[pos]))
@@ -47,13 +82,21 @@ std::vector<std::string> references(const std::string& prompt)
         const bool quoted = prompt[pos] == '"';
         if (quoted)
             ++pos;
-        const std::size_t end = quoted ? prompt.find('"', pos) : prompt.find_first_of(whitespace, pos);
-        if (quoted && (end == std::string::npos || (end + 1 < prompt.size() &&
-            !space(prompt[end + 1]))))
+        const std::size_t quote = quoted ? prompt.find('"', pos) : pos;
+        if (quote == std::string::npos)
             throw std::runtime_error("Expected a complete @\"path with spaces\" reference");
-        const std::string path = visible_path(prompt.substr(pos, end - pos));
-        if (std::find(files.begin(), files.end(), path) == files.end())
-            files.push_back(path);
+        const std::size_t end = prompt.find_first_of(whitespace, quoted ? quote + 1 : pos);
+        const std::string token = prompt.substr(pos, end - pos);
+        const std::size_t suffix = quoted ? quote + 1 - pos : token.rfind("#L");
+        Reference file;
+        file.path = visible_path(token.substr(0, quoted ? quote - pos : suffix));
+        if (suffix < token.size()) {
+            file.range = token.substr(suffix);
+            if (file.range.compare(0, 2, "#L"))
+                throw std::runtime_error("Expected whitespace or #L after a quoted path");
+        }
+        if (std::find(files.begin(), files.end(), file) == files.end())
+            files.push_back(file);
         if (files.size() > 8)
             throw std::runtime_error("At most eight file references per prompt");
         if (end == std::string::npos)
@@ -133,13 +176,17 @@ std::string Project::expand(const std::string& prompt, bool& grant)
 {
     std::string result = prompt;
     if (mentions) {
-        const std::vector<std::string> files = references(prompt);
+        const std::vector<Reference> files = references(prompt);
         std::ostringstream notice;
         notice << "Send these workspace files to the model?";
         for (std::size_t i = 0; i < files.size(); ++i) {
-            const std::string text = local_text(files[i], text_limit, false);
-            notice << "\n  " << preview_line(files[i]) << " (" << text.size() << " bytes)";
-            result += attachment(files[i], text);
+            const Reference& file = files[i];
+            const std::string text = select_lines(local_text(file.path, text_limit, false), file.range);
+            const std::string block = attachment(file.path + file.range, text);
+            notice << "\n  " << preview_line(file.path) << (file.range.empty() ? "" : " lines " + file.range)
+                   << " (" << text.size() << " bytes, ~" << static_cast<std::size_t>(estimate_tokens(picojson::value(block).serialize()))
+                   << " tokens)";
+            result += block;
         }
         if (!files.empty() && !approve(notice.str(), &grant))
             throw std::runtime_error("File references declined; prompt not sent");
@@ -153,7 +200,9 @@ std::string Project::expand(const std::string& prompt, bool& grant)
         }
         if (!text.empty()) {
             std::ostringstream notice;
-            notice << "Include AGENTS.md (" << text.size() << " bytes) as project context for this chat?\n"
+            notice << "Include AGENTS.md (" << text.size() << " bytes, ~"
+                   << static_cast<std::size_t>(estimate_tokens(picojson::value(text).serialize()))
+                   << " tokens) as project context for this chat?\n"
                    << "Decline to send the prompt without it.";
             if (approve(notice.str(), 0))
                 result += attachment("AGENTS.md", text);
@@ -256,7 +305,7 @@ bool Project::complete_reference(std::string& draft, std::string& hint) const
     hint.clear();
     for (std::size_t i = 0; i < matches.size() && i < 8; ++i)
         hint += preview_line(matches[i]) + "  ";
-    const bool quote = quoted || prefix.find(' ') != std::string::npos;
+    const bool quote = quoted || prefix.find(' ') != std::string::npos || (parent + prefix).find("#L") != std::string::npos;
     const bool file = matches.size() == 1 && prefix[prefix.size() - 1] != '/';
     const std::string replacement = (quote ? "@\"" : "@") + parent + prefix + (file && quote ? "\"" : "");
     if (start + replacement.size() <= text_limit)

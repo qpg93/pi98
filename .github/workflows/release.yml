@@ -52,6 +52,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_startup.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_workflow.py "$sandbox/pi98"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/test_engineering.py "$sandbox/pi98"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/test_reliability.py "$sandbox/pi98"
           mkdir -p "$sandbox/package" release-assets
           cp "$sandbox/pi98" "$sandbox/package/pi98"
           chmod 755 "$sandbox/package/pi98"
@@ -89,6 +90,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Request budget:** Configured context windows are checked before sending, including when the provider chooses the output limit. Attachment notices include estimated tokens. Use `@path#L10-L25` or `@"design notes.txt"#L3` for exact lines instead of a full file. Oversized requests fail locally without silent clipping or retries.
+
           **Progress without modes:** Ask for a plan or a change in ordinary chat. `/tasks` shows the latest completed Markdown checklist locally, including after compaction, fork and resume. A compacted plaintext snapshot may retain the list. It cannot run work or grant permissions. Use `--read-only` to lock out changes and commands.
 
           **Build diagnostics:** `/build start COMMAND` starts one explicitly approved background Bash command. Use `/build` or `/build cancel` for control. `/errors`, `/log list` and `/log find TEXT` inspect up to four local logs. `/log send PAGE` reviews a page before a potentially billable, text-only request. No automatic submission or execution from logs.

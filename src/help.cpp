@@ -62,7 +62,7 @@ void print_help()
     h.item("--check-terminal", "Check locale, editor mode and CJK width locally. No configuration or network needed.");
     h.item("--terminal-encoding NAME", "Override the terminal encoding: UTF-8, GBK, GB2312 or GB18030. Match the terminal menu. Pipes and files stay UTF-8.");
     h.item("--ascii", "Use plain mode and escape non-ASCII terminal replies. Does not change model text or saved sessions.");
-    h.item("--context-window N", "Override contextWindow in tokens. Without either, chat uses a local 65536-token budget. A ~ marks an estimate.");
+    h.item("--context-window N", "Override contextWindow. Reject estimated overflows even without --max-tokens, leaving up to 1024 tokens for replies. Without a window, 65536 is a local estimate only.");
     h.item("--max-tokens N", "Override maxTokens, the output cap per request. Default: provider limit. This is not the context window.");
     h.item("--no-auto-compact", "Disable automatic summaries at 80% context or history limits. Each summary makes an extra model request.");
     h.section("Models and configuration");
@@ -138,6 +138,7 @@ void Terminal::help() const
     h.item("/permissions reset", "Revoke all grants without changing the mode.");
     h.section("Workspace and skills");
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes prefixes, then tries fuzzy file matches in the subtree. Use --no-project to keep mentions literal.");
+    h.item("@path#L10-L25", "Attach just these lines, inclusive. Use #L10 for one line, or put the suffix after the closing quote. Files must still fit 64 KiB.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
     h.item("/build start COMMAND", "Review and start one local background Bash command. Not sandboxed. The Bash timeout applies. Nothing is sent automatically.");
