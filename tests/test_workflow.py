@@ -154,12 +154,73 @@ def check_commands(f):
         term.close()
 
 
+def check_search(f):
+    tree = f.work / 'repo'
+    for directory in ('build', 'src', 'vendor'):
+        (tree / directory).mkdir(parents=True)
+    (f.work / '.pi98ignore').write_text('# no products\nbuild/\n*.log\n')
+    (tree / 'build/b.cpp').write_text('ERROR99 ignored')
+    (tree / 'vendor/lib.cpp').write_text('ERROR99 vendor')
+    (tree / 'src/messages.log').write_text('ERROR99 ignored')
+    (tree / 'src/main.cpp').write_text('Error1\nnone\nERROR2\nerror3\n')
+    (tree / 'src/other.h').write_text('ERROR99 header')
+    opts = {'path': 'repo', 'pattern': '^error[0-9]+$', 'include': '*.cpp', 'excludeDir': 'vend*',
+            'regex': True, 'ignoreCase': True, 'limit': 2}
+    f.tool('page one', 'grep', **opts)
+    f.tool('page two', 'grep', offset=3, **opts)
+    f.tool('direct', 'grep', path='repo/build/b.cpp', pattern='ERROR')
+    f.tool('ignored', 'find', path='repo', pattern='*', excludeDir='vendor')
+    f.tool('list', 'ls', path='repo/src', offset=2, limit=1)
+    f.tool('case', 'grep', path='repo/src', pattern='error', ignoreCase=True, offset=2, limit=1)
+    term = f.chat()
+    try:
+        assert b'.pi98ignore: 2 rules' in term.command('/tools')
+        term.send('page one')
+        approval = term.expect(APPROVE)
+        for item in (b'extended regex', b'ignore case', b'*.cpp', b'vend*', b'.pi98ignore', b'result 1'):
+            assert item in approval
+        term.send('a')
+        term.expect(Terminal.prompt)
+        assert f.result().startswith('repo/src/main.cpp:1:Error1\nrepo/src/main.cpp:3:ERROR2\n')
+        assert 'next offset: 3' in f.result()
+        term.command('page two')
+        assert f.result() == 'repo/src/main.cpp:4:error3\n[1 matches]'
+        term.command('ignored')
+        assert f.result().splitlines()[:-1] == ['repo/src/main.cpp', 'repo/src/other.h']
+        term.command('direct')
+        assert f.result() == '[0 matches]'
+        term.command('list')
+        assert f.result().startswith('repo/src/other.h\n')
+        term.command('case')
+        assert 'main.cpp:3:ERROR2' in f.result() and 'next offset: 3' in f.result()
+        for invalid in ({'regex': 1}, {'regex': True, 'pattern': '['}, {'offset': 0},
+                        {'include': '../foo'}, {'excludeDir': 'b/c'}, {'offset': 2.5}):
+            f.tool('invalid', 'grep', **dict({'pattern': 'test'}, **invalid))
+            term.command('invalid')
+            assert f.result().startswith('Error:')
+    finally:
+        term.close()
+    rules = f.work / '.pi98ignore'
+    rules.unlink()
+    rules.symlink_to(tree / 'src/other.h')
+    term = f.chat('--no-project')
+    try:
+        term.send('direct')
+        assert b'.pi98ignore' not in term.expect(APPROVE)
+        term.command('y')
+        assert 'ignored' in f.result()
+    finally:
+        term.close()
+        rules.unlink()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fixture = Fixture(str(Path(sys.argv[1]).resolve()), Path(tmp))
         try:
             check_edits(fixture)
             check_commands(fixture)
+            check_search(fixture)
         finally:
             fixture.close()
     print('Coding workflow tests passed')

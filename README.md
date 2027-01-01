@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.12.0
+  ######   ##   #####    #####     Pi98 v0.13.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -248,7 +248,7 @@ On curl exit 28, Pi98 reports the latest phase curl recorded. A longer deadline 
 
 ## Project context and file references
 
-Start Pi98 in the project root. In tool mode, these features use the starting directory only, never a parent. Use `--no-project` to turn off all four features below while keeping ordinary workspace tools. This is **not** a sandbox: tools can still request approved reads and commands. `--no-tools` and default piped use skip project integration. Explicit `--project-skills` is separate.
+Start Pi98 in the project root. In tool mode, these features use the starting directory only, never a parent. Use `--no-project` to turn off project integration, including `.pi98ignore`, while keeping ordinary workspace tools. This is **not** a sandbox: tools can still request approved reads and commands. `--no-tools` and default piped use skip project integration. Explicit `--project-skills` is separate.
 
 ### Project instructions
 
@@ -261,13 +261,28 @@ Explain @src/main.cpp and compare it with @src/editor.cpp
 Review @"design notes.txt"
 ```
 
-Start a reference at the beginning of the prompt or after whitespace. Separate it from punctuation with a space. Email addresses remain literal. In the inline editor press Tab at the end of a path prefix to complete it, descend into a directory or see matches. Completion is local and does not contact the model. For command-line use, quote the entire prompt so the shell preserves the inner quotes.
+Start a reference at the beginning of the prompt or after whitespace. Separate it from punctuation with a space. Email addresses remain literal. In the inline editor press Tab at the end of a path prefix to complete it, descend into a directory or see matches. If the prefix matches nothing, Tab searches eligible filenames under that directory for the typed characters in order, ignoring ASCII case. For example, `@sgnmgr` can match `src/SignalManager.cpp`. A unique hit completes the path; multiple hits show up to eight suggestions without changing the draft. A partial scan does not auto-select a file. Completion is local and does not contact the model. For command-line use, quote the entire prompt so the shell preserves the inner quotes.
 
 Pi98 lists paths and byte counts before sending. Declining cancels the prompt. `a` grants conversation-wide eligible workspace reads, **not just the named files**. The limit is eight distinct attachments, each a regular UTF-8 file of at most 64 KiB. No hidden paths, traversal, symbolic links, hard links or special files. The same file restrictions and size limit apply to `AGENTS.md`. Use the paginated `read` tool for larger files. Attachments consume context and can increase billing. Resume restores original reference text, not file contents, and does not expand old references again.
 
 ### Git status
 
 The editor reads `.git/HEAD` directly to display the branch or detached commit. No Git process runs on startup. Use `/git` to check for changes locally. With approval, Pi98 runs `/usr/bin/git --no-pager status --porcelain` once, with a five-second timeout. Git can run repository helpers; do not approve in untrusted checkouts. `clean` or `changes` is a snapshot, cleared on the next model prompt. No status data is sent to the provider. The optional command requires system Git; the branch label does not. Linked worktrees using a `.git` file and parent repositories are not followed.
+
+### Optional `.pi98ignore`
+
+Put one basename glob per line in `.pi98ignore` at the workspace root. This lightweight format is independent of `.gitignore`. For example:
+
+```text
+# Skip generated directories and logs anywhere in the tree
+build/
+work*/
+*.log
+```
+
+`*` and `?` match within one name. A trailing `/` matches directories only. Blank lines and lines starting with `#` are skipped. No other slashes or leading `!` negations are supported. Pi98 reads at most 64 rules of up to 256 bytes from a regular, non-linked UTF-8 file of up to 8 KiB at startup. Invalid files stop project mode; correct them or use `--no-project`. `/tools` shows the active count.
+
+These rules narrow `ls`, `find`, `grep` and Tab suggestions. They **do not restrict access** through explicit `@` references, `read`, changes or Bash. Do not use them as a security policy.
 
 ### Optional `.pi/pi98.json`
 
@@ -328,7 +343,12 @@ These tools work without a shell or external search programs. `path` defaults to
 
 - `ls(path)` lists immediate entries, with `/` after directory names.
 - `find(pattern, path)` recursively matches file basenames. `*` matches zero or more characters and `?` matches one. For example, use `pattern: "*.cpp"` and `path: "src"`.
-- `grep(pattern, path)` searches a file or directory recursively for **case-sensitive literal text**, not a regular expression. Results include the relative path, one-based line number and matching line.
+- `grep(pattern, path)` searches a file or directory recursively for **case-sensitive literal text** by default. Use `ignoreCase: true` for ASCII case folding or `regex: true` for POSIX extended regular expressions on individual lines. Regex case folding uses the system locale. Expressions containing `{` or backreferences are rejected. Regex skips lines of 32 KiB or more. Results contain the relative path, one-based line number and original line.
+- All three tools support optional `include` (file basename glob), `excludeDir` (directory basename glob), `limit` and a one-based result `offset`. A truncated page can report the next offset. Reuse the same options with that offset. Each call scans again with its own approval and budget; changed files can shift results. Scan limits cannot be bypassed by paging. Example `grep` arguments:
+
+```json
+{"path":"src","pattern":"^error[0-9]+","regex":true,"ignoreCase":true,"include":"*.cpp","excludeDir":"generated","offset":1,"limit":25}
+```
 
 Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns at most 200 rows by default (`limit`: 1–500) and 32 KiB of result rows. Traversal visits at most 10,000 entries and descends up to 16 directory levels. `grep` scans up to 16 MiB per call, skipping non-text files and files over 1 MiB. If results are incomplete, narrow the scope or use paginated `read`.
 

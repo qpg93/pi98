@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
+#include <regex.h>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -52,6 +53,28 @@ bool matches(const std::string& pattern, const std::string& name)
     return p == pattern.size();
 }
 
+std::string lower_ascii(std::string text)
+{
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if (text[i] >= 'A' && text[i] <= 'Z')
+            text[i] += 'a' - 'A';
+    return text;
+}
+
+bool subsequence(const std::string& query, const std::string& name)
+{
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < query.size();) {
+        const std::size_t end = next_char(query, i);
+        at = name.find(query.data() + i, at, end - i);
+        if (at == std::string::npos)
+            return false;
+        at += end - i;
+        i = end;
+    }
+    return true;
+}
+
 class Directory {
 public:
     explicit Directory(Fd& fd) : dir_(fdopendir(fd.get()))
@@ -68,27 +91,115 @@ private:
     DIR* dir_;
 };
 
+std::size_t number(const picojson::value& value, std::size_t maximum)
+{
+    const double n = value.is<double>() ? value.get<double>() : 0;
+    if (!(n >= 1 && n <= maximum && n == static_cast<std::size_t>(n)))
+        throw std::runtime_error("Invalid search limit or offset");
+    return static_cast<std::size_t>(n);
+}
+
+std::string pattern(const picojson::object& args, const char* key, bool basename)
+{
+    const std::string text = argument(args, key);
+    validate_text(text, 256);
+    if (text.empty() || text.find_first_of("\r\n") != std::string::npos || (basename && text.find('/') != std::string::npos))
+        throw std::runtime_error("Expected a nonempty single-line pattern; globs match basenames only");
+    return text;
+}
+
+struct Query {
+    explicit Query(const std::string& name) : tool(name), limit(200), offset(1), regex(false), fold(false) {}
+    void parse(const picojson::object& args)
+    {
+        if (tool != "ls")
+            needle = pattern(args, "pattern", tool == "find");
+        for (picojson::object::const_iterator i = args.begin(); i != args.end(); ++i) {
+            const std::string& key = i->first;
+            if (key == "path" || (key == "pattern" && tool != "ls"))
+                continue;
+            if (key == "limit")
+                limit = number(i->second, 500);
+            else if (key == "offset")
+                offset = number(i->second, read_range_max);
+            else if (key == "include")
+                include = pattern(args, "include", true);
+            else if (key == "excludeDir")
+                exclude = pattern(args, "excludeDir", true);
+            else if (tool == "grep" && (key == "regex" || key == "ignoreCase") && i->second.is<bool>())
+                (key == "regex" ? regex : fold) = i->second.get<bool>();
+            else
+                throw std::runtime_error("Unexpected search argument; check the tool schema");
+        }
+    }
+    std::string tool, needle, include, exclude;
+    std::size_t limit, offset;
+    bool regex, fold;
+};
+
+class Expression {
+public:
+    explicit Expression(const Query& query) : active_(query.regex)
+    {
+        if (!active_)
+            return;
+        // Avoid interval expansion and non-regular backreferences in libc.
+        const std::string& p = query.needle;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            if (p[i] == '{' || (p[i] == '\\' && i + 1 < p.size() && p[i + 1] >= '0' && p[i + 1] <= '9'))
+                throw std::runtime_error("Regex intervals and backreferences are not supported");
+        }
+        if (regcomp(&compiled_, p.c_str(), REG_EXTENDED | REG_NOSUB | (query.fold ? REG_ICASE : 0)) != 0)
+            throw std::runtime_error("Invalid extended regular expression");
+    }
+    ~Expression() { if (active_) regfree(&compiled_); }
+    bool test(const std::string& line) const
+    {
+        const int code = regexec(&compiled_, line.c_str(), 0, 0, 0);
+        if (code && code != REG_NOMATCH)
+            throw std::runtime_error("Cannot evaluate regular expression");
+        return code == 0;
+    }
+private:
+    Expression(const Expression&);
+    Expression& operator=(const Expression&);
+    bool active_;
+    regex_t compiled_;
+};
+
 class Search {
 public:
-    Search(const std::string& tool, const std::string& pattern, std::size_t limit) :
-        tool_(tool), pattern_(pattern), limit_(limit), entries_(0), scanned_(0),
-        count_(0), skipped_(0), stopped_(false) {}
+    Search(const Query& query, const Project& project) : q_(query), project_(project), expression_(query),
+        needle_(query.fold ? lower_ascii(query.needle) : query.needle), entries_(0), scanned_(0),
+        seen_(0), count_(0), skipped_(0), stopped_(false), next_(0) {}
 
     void run(const std::string& path)
     {
+        if (path != ".") {
+            for (std::size_t at = 0; at < path.size();) {
+                const std::size_t slash = path.find('/', at);
+                if (slash == std::string::npos)
+                    break;
+                if (excluded(path.substr(at, slash - at)))
+                    return;
+                at = slash + 1;
+            }
+        }
+        const std::size_t slash = path.rfind('/');
+        const std::string name = path.substr(slash + 1);
         Fd root(open_local(path, O_RDONLY | O_DIRECTORY));
         if (root.get() >= 0) {
-            walk(root, path, 0);
+            if (path == "." || !excluded(name))
+                walk(root, path, 0);
             return;
         }
-        if (tool_ == "grep" && path != ".") {
-            const std::size_t slash = path.rfind('/');
-            const std::string name = path.substr(slash + 1);
+        if (q_.tool == "grep" && path != ".") {
             Fd parent(open_local(slash == std::string::npos ? "." : path.substr(0, slash), O_RDONLY | O_DIRECTORY));
             struct stat info;
             if (parent.get() >= 0 && fstatat(parent.get(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 &&
                 S_ISREG(info.st_mode) && info.st_nlink == 1) {
-                grep_file(parent.get(), name, path, info);
+                if (included(name))
+                    grep_file(parent.get(), name, path, info);
                 return;
             }
         }
@@ -98,20 +209,39 @@ public:
     std::string result(ToolActivity& activity) const
     {
         std::ostringstream summary;
-        summary << count_ << (tool_ == "ls" ? " entries" : " matches");
+        summary << count_ << (q_.tool == "ls" ? " entries" : " matches");
         if (skipped_)
             summary << ", " << skipped_ << " skipped (unreadable, non-text or over scan limits)";
-        if (stopped_)
-            summary << ", truncated: narrow the search";
+        if (next_)
+            summary << ", truncated; next offset: " << next_;
+        else if (stopped_)
+            summary << ", truncated: narrow the search or use read";
         activity.summary = summary.str();
         return output_ + "[" + activity.summary + "]";
     }
 
+    std::vector<std::string> suggestions() const
+    {
+        return skipped_ || stopped_ ? std::vector<std::string>() : suggestions_;
+    }
+
 private:
+    bool excluded(const std::string& name) const
+    {
+        return project_.ignores(name, true) || (!q_.exclude.empty() && matches(q_.exclude, name));
+    }
+    bool included(const std::string& name) const
+    {
+        return !project_.ignores(name, false) && (q_.include.empty() || matches(q_.include, name));
+    }
     void add(const std::string& row)
     {
-        if (count_ == limit_ || row.size() + 1 > max_output - output_.size()) {
+        if (++seen_ < q_.offset)
+            return;
+        if (count_ == q_.limit || row.size() + 1 > max_output - output_.size()) {
             stopped_ = true;
+            if (count_)
+                next_ = seen_;
             return;
         }
         output_ += row + '\n';
@@ -144,26 +274,32 @@ private:
             ++skipped_;
             return;
         }
+        const std::string folded = q_.fold && !q_.regex ? lower_ascii(text) : "";
+        const std::string& haystack = q_.fold && !q_.regex ? folded : text;
         std::size_t line = 1;
-        for (std::size_t at = 0; !stopped_ && at < text.size();) {
-            const std::size_t hit = text.find(pattern_, at);
-            if (hit == std::string::npos)
-                break;
-            line += std::count(text.begin() + at, text.begin() + hit, '\n');
-            const std::size_t start = text.rfind('\n', hit) + 1;
-            const std::size_t end = text.find('\n', hit);
-            const std::size_t length = (end == std::string::npos ? text.size() : end) - start;
-            if (length >= max_output - output_.size()) {
-                stopped_ = true;
-                break;
+        for (std::size_t at = 0; !stopped_ && at < text.size(); ++line) {
+            if (!q_.regex) {
+                const std::size_t hit = haystack.find(needle_, at);
+                if (hit == std::string::npos)
+                    break;
+                line += std::count(text.begin() + at, text.begin() + hit, '\n');
+                at = text.rfind('\n', hit) + 1;
             }
-            std::ostringstream prefix;
-            prefix << path << ':' << line << ':';
-            add(prefix.str() + text.substr(start, length));
+            const std::size_t end = text.find('\n', at);
+            const std::size_t length = (end == std::string::npos ? text.size() : end) - at;
+            if (length >= max_output) {
+                if (q_.regex)
+                    ++skipped_;
+                else
+                    stopped_ = true;
+            } else if (!q_.regex || expression_.test(text.substr(at, length))) {
+                std::ostringstream prefix;
+                prefix << path << ':' << line << ':';
+                add(prefix.str() + text.substr(at, length));
+            }
             if (end == std::string::npos)
                 break;
             at = end + 1;
-            ++line;
         }
     }
 
@@ -207,7 +343,9 @@ private:
                 continue;
             }
             if (S_ISDIR(info.st_mode)) {
-                if (tool_ == "ls") {
+                if (excluded(name))
+                    continue;
+                if (q_.tool == "ls") {
                     add(child + '/');
                 } else if (depth >= 16 || entries_ == max_entries) {
                     ++skipped_;
@@ -218,28 +356,73 @@ private:
                     else
                         walk(sub, child, depth + 1);
                 }
-            } else if (S_ISREG(info.st_mode) && info.st_nlink == 1) {
-                if (tool_ == "grep")
+            } else if (S_ISREG(info.st_mode) && info.st_nlink == 1 && included(name)) {
+                if (q_.tool == "grep") {
                     grep_file(dir, name, child, info);
-                else if (tool_ == "ls" || matches(pattern_, name))
+                } else if (q_.tool == "complete") {
+                    if (info.st_size <= static_cast<off_t>(text_limit) && child.find('"') == std::string::npos &&
+                        subsequence(needle_, lower_ascii(name)) && suggestions_.size() < 8)
+                        suggestions_.push_back(child);
+                } else if (q_.tool == "ls" || matches(needle_, name)) {
                     add(child);
+                }
             }
         }
     }
 
-    std::string tool_, pattern_, output_;
-    std::size_t limit_, entries_, scanned_, count_, skipped_;
+    const Query& q_;
+    const Project& project_;
+    Expression expression_;
+    std::string needle_, output_;
+    std::vector<std::string> suggestions_;
+    std::size_t entries_, scanned_, seen_, count_, skipped_;
     bool stopped_;
+    std::size_t next_;
 };
 
 } // namespace
 
+bool Project::ignores(const std::string& name, bool directory) const
+{
+    for (std::size_t i = 0; i < ignore_rules.size(); ++i) {
+        const std::string& rule = ignore_rules[i];
+        if (rule[rule.size() - 1] == '/') {
+            if (directory && matches(rule.substr(0, rule.size() - 1), name))
+                return true;
+        } else if (matches(rule, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Project::ignores_directory(const std::string& path) const
+{
+    for (std::size_t at = 0; path != "." && at < path.size();) {
+        const std::size_t slash = path.find('/', at);
+        if (ignores(path.substr(at, slash - at), true))
+            return true;
+        if (slash == std::string::npos)
+            break;
+        at = slash + 1;
+    }
+    return false;
+}
+
+std::vector<std::string> fuzzy_files(const Project& project, const std::string& path, const std::string& query)
+{
+    Query q("complete");
+    q.needle = query;
+    q.fold = true;
+    Search search(q, project);
+    search.run(path);
+    return search.suggestions();
+}
+
 std::string search_tool(const std::string& name, const picojson::object& args, ToolActivity& activity)
 {
-    for (picojson::object::const_iterator i = args.begin(); i != args.end(); ++i) {
-        if (i->first != "path" && i->first != "limit" && !(name != "ls" && i->first == "pattern"))
-            throw std::runtime_error("Unexpected search argument; check the tool schema");
-    }
+    Query query(name);
+    query.parse(args);
     std::string path = args.count("path") ? argument(args, "path") : ".";
     if (path.size() > 1 && path[path.size() - 1] == '/')
         path.erase(path.size() - 1);
@@ -248,29 +431,21 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
         if (path[0] == '.' || path.find("/.") != std::string::npos)
             throw std::runtime_error("Search excludes hidden paths");
     }
-    const std::string pattern = name == "ls" ? "" : argument(args, "pattern");
-    validate_text(pattern, 256);
-    if ((name != "ls" && pattern.empty()) || pattern.find_first_of("\r\n") != std::string::npos ||
-        (name == "find" && pattern.find('/') != std::string::npos))
-        throw std::runtime_error("Expected a nonempty single-line pattern; find matches basenames only");
-    std::size_t limit = 200;
-    const picojson::object::const_iterator field = args.find("limit");
-    if (field != args.end()) {
-        const double n = field->second.is<double>() ? field->second.get<double>() : 0;
-        if (!(n >= 1 && n <= 500 && n == static_cast<unsigned int>(n)))
-            throw std::runtime_error("Search limit must be an integer from 1 to 500");
-        limit = static_cast<std::size_t>(n);
-    }
+    Search search(query, activity.access.project);
     activity.subject = path;
     std::ostringstream notice;
     notice << name << " " << preview_line(path);
     if (name != "ls")
-        notice << " recursively for " << preview_line(pattern);
-    notice << ": send up to " << limit << (name == "grep" ? " matching lines" : " paths")
-           << " to the model (non-hidden only).";
+        notice << " recursively for " << preview_line(query.needle);
+    if (query.regex) notice << " (extended regex)";
+    if (query.fold) notice << " (ignore case)";
+    if (!query.include.empty()) notice << " include " << preview_line(query.include);
+    if (!query.exclude.empty()) notice << " exclude directories " << preview_line(query.exclude);
+    if (!activity.access.project.ignore_rules.empty()) notice << " (.pi98ignore active)";
+    notice << ": send up to " << query.limit << (name == "grep" ? " matching lines" : " paths")
+           << " starting at result " << query.offset << " to the model (non-hidden only).";
     if (!activity.confirm(notice.str(), true))
         return "Denied by user; no search results were sent.";
-    Search search(name, pattern, limit);
     search.run(path);
     return search.result(activity);
 }

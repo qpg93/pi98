@@ -77,13 +77,22 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     path["description"] = value("Workspace-relative directory (default: .). Hidden entries and links are excluded.");
     search_options["path"] = value(path);
     search_options["limit"] = integer_property("Maximum results (default: 200, maximum: 500)", 500);
+    search_options["offset"] = integer_property("First result, one-based. Use next offset to continue.", read_range_max);
+    object filter = text_field();
+    filter["description"] = value("Restrict files by basename glob, e.g. *.cpp");
+    search_options["include"] = value(filter);
+    filter["description"] = value("Skip directories by basename glob, e.g. build*");
+    search_options["excludeDir"] = value(filter);
     tools.push_back(schema("ls", "List a workspace directory, marking subdirectories with /. Prefer this to shell listing.",
                            0, 0, 0, search_options));
     tools.push_back(schema("find", "Recursively find files by basename glob (* and ? only). Use path to select a directory.",
                            "pattern", 0, 0, search_options));
     path["description"] = value("Workspace-relative file or directory (default: .). Hidden entries and links are excluded.");
     search_options["path"] = value(path);
-    tools.push_back(schema("grep", "Search UTF-8 files recursively for a case-sensitive literal, not a regex. Returns path:line:text.",
+    object toggle;
+    toggle["type"] = value("boolean");
+    search_options["regex"] = search_options["ignoreCase"] = value(toggle);
+    tools.push_back(schema("grep", "Search UTF-8 files recursively. Default case-sensitive literal; set regex for extended regex (no counted repeats or backreferences), ignoreCase to fold case. Returns path:line:text.",
                            "pattern", 0, 0, search_options));
     if (!access.read_only) {
         tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
@@ -254,6 +263,8 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
         std::cout << access->limit << '\n';
     else
         std::cout << "none (64 per response)\n";
+    if (!access->project.ignore_rules.empty())
+        std::cout << ".pi98ignore: " << access->project.ignore_rules.size() << " rules for search and completion\n";
     if (!access->read_only)
         std::cout << "Bash timeout: " << access->bash_timeout << "s; live output: "
                   << (access->live_output ? "on" : "off") << '\n';

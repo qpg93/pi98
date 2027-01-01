@@ -79,6 +79,22 @@ struct Directory {
 void Project::configure(unsigned int& limit)
 {
     instructions = mentions = git = true;
+    try {
+        std::istringstream rules(local_text(".pi98ignore", 8192, true));
+        std::string rule;
+        while (std::getline(rules, rule)) {
+            if (!rule.empty() && rule[rule.size() - 1] == '\r')
+                rule.erase(rule.size() - 1);
+            if (rule.empty() || rule[0] == '#')
+                continue;
+            if (rule.size() > 256 || rule == "/" || rule[0] == '!' || rule.find_first_of("\t\r") != std::string::npos ||
+                rule.find('/') < rule.size() - 1 || ignore_rules.size() >= 64)
+                throw std::runtime_error("Invalid ignore rule");
+            ignore_rules.push_back(rule);
+        }
+    } catch (const std::runtime_error&) {
+        throw std::runtime_error("Invalid or unsafe .pi98ignore; check basename rules or use --no-project");
+    }
     Fd fd(open_local(".pi/pi98.json", O_RDONLY | O_NONBLOCK | O_NOCTTY));
     if (fd.get() < 0 && errno == ENOENT)
         return;
@@ -161,7 +177,7 @@ std::string branch_label()
     return "";
 }
 
-bool complete_reference(std::string& draft, std::string& hint)
+bool Project::complete_reference(std::string& draft, std::string& hint) const
 {
     std::size_t start = draft.rfind('@');
     while (start != std::string::npos && start && !space(draft[start - 1]))
@@ -183,6 +199,8 @@ bool complete_reference(std::string& draft, std::string& hint)
         if (!parent.empty())
             path = visible_path(parent.substr(0, slash));
     } catch (const std::runtime_error&) { return true; }
+    if (ignores_directory(path))
+        return true;
     Fd dir(open_local(path, O_RDONLY | O_DIRECTORY));
     if (dir.get() < 0)
         return true;
@@ -204,10 +222,28 @@ bool complete_reference(std::string& draft, std::string& hint)
         struct stat info;
         if (fstatat(fd, entry->d_name, &info, AT_SYMLINK_NOFOLLOW) != 0)
             continue;
+        if (ignores(name, S_ISDIR(info.st_mode)))
+            continue;
         if (S_ISDIR(info.st_mode))
             matches.push_back(name + "/");
         else if (S_ISREG(info.st_mode) && info.st_nlink == 1 && info.st_size <= static_cast<off_t>(text_limit))
             matches.push_back(name);
+    }
+    if (matches.empty() && !base.empty() && base[0] != '.') {
+        try {
+            matches = fuzzy_files(*this, path, base);
+        } catch (const std::runtime_error&) {
+            hint = "Cannot complete this path";
+            return true;
+        }
+        if (matches.size() > 1) {
+            hint = "Fuzzy: ";
+            for (std::size_t i = 0; i < matches.size() && i < 8; ++i)
+                hint += preview_line(matches[i]) + "  ";
+            return true;
+        }
+        if (matches.size() == 1)
+            matches[0].erase(0, path == "." ? 0 : path.size() + 1);
     }
     if (matches.empty())
         return true;

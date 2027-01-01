@@ -31,8 +31,8 @@ bool printable(const std::string& text)
 
 } // namespace
 
-Editor::Editor(const std::vector<std::string>& history, bool mentions) :
-    history_(history), position_(history.size()), cursor_(0), pasting_(false), overflow_(false), mentions_(mentions), invalid_(false), more_(false) {}
+Editor::Editor(const std::vector<std::string>& history, const Project* project) :
+    history_(history), position_(history.size()), cursor_(0), project_(project), pasting_(false), overflow_(false), invalid_(false), more_(false) {}
 
 void Editor::clear()
 {
@@ -94,9 +94,9 @@ void Editor::complete()
                                            "/render", "/details", "/changes", "/log", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-reads",
                                            "/permissions trust pwd", "/permissions trust date -u", "/permissions trust uname -s"};
-    if (mentions_ && cursor_ == text_.size()) {
+    if (project_ && project_->mentions && cursor_ == text_.size()) {
         std::string draft = text_;
-        if (complete_reference(draft, hint_)) {
+        if (project_->complete_reference(draft, hint_)) {
             if (printable(draft)) {
                 text_ = draft;
                 cursor_ = text_.size();

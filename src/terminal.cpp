@@ -99,7 +99,7 @@ private:
 };
 
 Live::Live(Task* task, unsigned int window) : task_(task), window_(window), column_(0), tokens_(0),
-    last_(0), visible_(false), exact_(false), escape_(false), draft_(empty_, false), mode_(0) {}
+    last_(0), visible_(false), exact_(false), escape_(false), draft_(empty_, 0), mode_(0) {}
 
 Live::~Live() { finish(); }
 
@@ -411,7 +411,7 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
             (price.empty() ? "" : price + " | ") + (stream ? "stream" : "buffered") +
             (access ? (access->allow_reads ? " | tools: on | reads: auto" : " | tools: on | reads: ask") : " | tools: off") +
             " | " + workspace_;
-        Editor editor(history_, access && access->project.mentions);
+        Editor editor(history_, access ? &access->project : 0);
         while (enabled_) {
             Editor::Action result;
             {

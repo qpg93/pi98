@@ -31,6 +31,9 @@ def check(binary, root, server):
     put('AGENTS.md', b'PROJECT_CONTENT @not-an-attachment')
     put('src/some file', b'ATTACHMENT_CONTENT')
     put('src/first', b'FIRST')
+    put('src/SignalManager.cpp', b'FUZZY')
+    put('SignalManager.log', b'IGNORED')
+    put('.pi98ignore', b'*.log\n')
     put('src/.hidden', b'SECRET')
     put('bad', b'\0')
     put('huge', b'x' * 65537)
@@ -79,6 +82,8 @@ def check(binary, root, server):
         assert last().startswith('review @"src/some file"')
         assert 'ATTACHMENT_CONTENT' in last() and 'PROJECT_CONTENT' in last()
         assert server.requests[-1]['messages'][0]['role'] == 'user'
+        chat.enter(b'check @sgnmgr\t')
+        assert last().startswith('check @src/SignalManager.cpp') and 'FUZZY' in last() and 'IGNORED' not in last()
         chat.enter(b'mail person@example.com')
         assert last() == 'mail person@example.com'
         assert b'auto-read' in chat.enter(b'check @src/first @src/first')
@@ -112,6 +117,15 @@ def check(binary, root, server):
         assert last() == 'text @missing'
     finally:
         chat.close()
+    os.unlink(os.path.join(root, '.pi98ignore'))
+    os.symlink('src/first', os.path.join(root, '.pi98ignore'))
+    chat = Chat(binary, root)
+    try:
+        chat.expect(b'Invalid or unsafe .pi98ignore')
+        chat.exited(1)
+    finally:
+        chat.close()
+    os.unlink(os.path.join(root, '.pi98ignore'))
     saved_json(settings, {'baseUrl': 'http://invalid.invalid'})
     for flags in (('--no-project',), ('--no-tools',)):
         chat = Chat(binary, root, flags=flags)
