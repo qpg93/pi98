@@ -9,16 +9,18 @@
 namespace pi98 {
 
 struct ToolAccess {
-    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), limit(0) {}
+    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0), bash_timeout(30) {}
     void revoke();
     bool read_only, locked;
     std::set<std::string> trusted;
     bool allow_reads;
-    bool color;
-    unsigned int limit;
+    bool color, live_output;
+    unsigned int limit, bash_timeout;
     Project project;
     std::deque<std::string> details, changes;
-    void clear_local() { details.clear(); changes.clear(); }
+    std::string log, log_status;
+    void clear_log() { log.clear(); log_status.clear(); }
+    void clear_local() { details.clear(); changes.clear(); clear_log(); }
 };
 
 struct ToolActivity {
@@ -42,6 +44,7 @@ std::string change_preview(const std::string& old_text, const std::string& new_t
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string skill_file(const Skill& active, const std::string& path, ToolActivity& activity);
+void show_log(ToolAccess* access, const std::string& option);
 std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity);
 std::string argument(const picojson::object& args, const char* key);
 

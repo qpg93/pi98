@@ -44,7 +44,7 @@ public:
 
 class RequestCancelled : public std::runtime_error {
 public:
-    RequestCancelled() : std::runtime_error("Request cancelled") {}
+    explicit RequestCancelled(const char* message = "Request cancelled") : std::runtime_error(message) {}
 };
 
 picojson::value parse_json(const std::string& text, const std::string& label);

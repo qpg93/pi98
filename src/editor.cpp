@@ -91,7 +91,7 @@ void Editor::complete()
 {
     static const char* const commands[] = {"/help", "/startup", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
                                            "/thinking", "/usage", "/compact", "/new", "/resume", "/git", "/continue", "/discard",
-                                           "/render", "/details", "/changes", "/permissions", "/permissions normal",
+                                           "/render", "/details", "/changes", "/log", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-reads",
                                            "/permissions trust pwd", "/permissions trust date -u", "/permissions trust uname -s"};
     if (mentions_ && cursor_ == text_.size()) {

@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.11.0
+  ######   ##   #####    #####     Pi98 v0.12.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -197,7 +197,7 @@ In the inline editor, while a model request is in flight:
 | Esc or `/pause` | Stop this model request and keep the task in memory. |
 | Ctrl-C | Cancel the request, not previously approved side effects. |
 
-These controls do not answer approval prompts or interrupt a running command. Use `/continue` to send a **new** request from a paused task or `/discard` to forget it. A transport error after tools, or a failed mid-task summary, can also leave a paused task. Completed tool results are retained in memory; no partial response or pending task is restored from disk. A third consecutive batch with identical names and arguments is stopped before execution. There are no automatic retries.
+These in-flight editing controls do not answer approval prompts. During an approved Bash command, Ctrl-C instead stops the command group and cancels the task without sending its partial output or running later calls in the batch. Use `/continue` to send a **new** request from a paused task or `/discard` to forget it. A transport error after tools, or a failed mid-task summary, can also leave a paused task. Completed tool results are retained in memory; no partial response or pending task is restored from disk. A third consecutive batch with identical names and arguments is stopped before execution. There are no automatic retries.
 
 ### Switch models during chat
 
@@ -338,7 +338,9 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - `write` creates or replaces a file. `edit` accepts either `oldText` and `newText` or an `edits` array of 1-64 such pairs. Each nonempty `oldText` must match exactly once in the **original** file and the matches must not overlap. Ordering does not matter. A rejected or invalid batch changes nothing. Both tools support UTF-8 files up to 1 MiB; tool argument and request limits still apply. The separate 64 KiB attachment limit is unchanged.
 - Each file gets one review with numbered diff hunks, two lines of surrounding context, and red deletions and green additions in color mode. Pi98 escapes non-ASCII and control bytes. If the diff is too long, an exact byte preview uses original file offsets. A change that cannot fit a 16 KiB preview is refused. After confirmation Pi98 checks the original again and publishes by atomic replacement. Paths must be workspace-relative and cannot traverse links.
 - `/changes` lists the most recent 64 successful Pi98 file changes in memory, not shell actions or changes by other processes. This local list is cleared on `/new`, `/clear`, resume, model selection or exit. It is not sent to the model or saved in snapshots.
-- `bash` shows the full command before running it with `/bin/bash` from the workspace. It sends back the exit status and up to 32 KiB of combined output. It uses a minimal environment and a timeout of at most 30 seconds. **Bash is not sandboxed:** an approved command can access anything your user can access. Earlier actions are not rolled back if a later request fails.
+- `bash` shows the full command before running it with `/bin/bash` from the workspace in a minimal environment. The default and maximum timeout is 30 seconds. Set `./pi98 --bash-timeout 300` for longer builds (1-3600 seconds); the model can request a shorter timeout, not raise this ceiling. The approval shows the actual limit. **Bash is not sandboxed:** an approved command can access anything your user can access. Stopping its process group cannot reverse side effects or guarantee that detached descendants stop.
+- Commands show elapsed time and up to the first 4 KiB of escaped output on stderr. `--no-live-output` hides this progress only. Pi98 sends the exit status and up to 32 KiB of combined stdout and stderr to the model, keeping the beginning and end when truncated. A timeout still reports a result; Ctrl-C cancels instead. Output can include secrets and consume billable context.
+- `/log` shows the last executed Bash command's local output in 8 KiB pages. Use `/log 2` for page two or `/log clear` to forget the local copy. Up to 256 KiB (head and tail) stays in memory, including interrupted output, until another command, `/new`, `/clear`, successful resume, model selection or exit. The local log is not added to snapshots or sent by `/log`; clearing it does not erase prior tool results, `/details` or terminal scrollback.
 
 For example, a model can request two replacements with one approval:
 

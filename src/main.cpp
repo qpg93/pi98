@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.11.0"
+#define PI98_VERSION "0.12.0"
 #endif
 
 namespace {
@@ -232,6 +232,10 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             } catch (const std::runtime_error& error) {
                 ui.error(error.what());
             }
+            continue;
+        }
+        if (line == "/log" || line.compare(0, 5, "/log ") == 0) {
+            pi98::show_log(access, line.size() > 5 ? line.substr(5) : "");
             continue;
         }
         if (line == "/changes") {
@@ -528,6 +532,16 @@ int main(int argc, char* argv[])
             if (number.find_first_not_of("0123456789") != std::string::npos || !(input >> limit) ||
                 !limit || limit > 2147483647U) {
                 std::cerr << "pi98: " << arg << " requires a positive integer up to 2147483647; see --help\n";
+                return 2;
+            }
+        } else if (!positional && arg == "--no-live-output") {
+            permissions.live_output = false;
+        } else if (!positional && arg == "--bash-timeout") {
+            const std::string number = i + 1 < argc ? argv[++i] : "";
+            std::istringstream input(number);
+            if (number.find_first_not_of("0123456789") != std::string::npos || !(input >> permissions.bash_timeout) ||
+                !permissions.bash_timeout || permissions.bash_timeout > 3600) {
+                std::cerr << "pi98: --bash-timeout requires an integer from 1 to 3600; see --help\n";
                 return 2;
             }
         } else if (!positional && arg == "--max-tool-calls") {

@@ -81,6 +81,8 @@ void print_help()
     h.item("--tools", "Enable tools. On by default in a terminal, off in pipes. Approvals require terminal input and stderr.");
     h.item("--read-only", "Enable terminal tools but block edits, writes, Bash and /git for this run. Reads still require permission. Sessions are separate.");
     h.item("--no-tools", "Use text-only chat, even in a terminal.");
+    h.item("--bash-timeout N", "Bash default and maximum seconds per command (1-3600, default 30). Commands still require approval.");
+    h.item("--no-live-output", "Hide live Bash output and elapsed notices. Does not disable /log or sending approved results to the model.");
     h.item("--max-tool-calls N", "Limit calls per prompt to N (1-64). No cumulative cap by default. Long tasks may make many paid requests.");
     h.item("--no-project", "Skip .pi/pi98.json, AGENTS.md, @file references and Git status. These features normally run in tool mode only. Project skills are separate.");
     std::cout << '\n';
@@ -132,6 +134,7 @@ void Terminal::help() const
     h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes paths at the end of the draft. Use --no-project to keep mentions literal.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
+    h.item("/log [page|clear]", "Inspect the last Bash log in local 8 KiB pages, or forget it. Up to 256 KiB retained in memory. Ctrl-C cancels a running command and its task.");
     h.item("/changes", "List the last 64 successful file changes in this chat. Local only; not a Git or shell history.");
     h.item("/details [clear]", "Show or forget local previews of the last eight tool results. They may contain sensitive text.");
     h.item("/tools", "Show available tools, read permissions and the optional call limit.");

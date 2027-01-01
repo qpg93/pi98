@@ -1,7 +1,9 @@
 #include "tools.hpp"
 #include "local.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <iostream>
 #include <poll.h>
 #include <signal.h>
 #include <sstream>
@@ -114,10 +116,53 @@ private:
     pid_t pid_;
 };
 
+const std::size_t local_limit = 256UL * 1024UL;
+const std::size_t model_limit = 32UL * 1024UL;
+
+// Keep a fixed head and compact the rolling tail in chunks, not on every read.
+class Output {
+public:
+    explicit Output(bool live) : remaining_(live ? 4096 : 0) {}
+    void append(const char* bytes, std::size_t count, unsigned int elapsed)
+    {
+        data_.append(bytes, count);
+        if (data_.size() > local_limit + local_limit / 2)
+            data_.erase(local_limit / 2, data_.size() - local_limit - 1);
+        if (!remaining_)
+            return;
+        const std::size_t show = std::min(remaining_, count);
+        remaining_ -= show;
+        std::ostringstream out;
+        for (std::size_t start = 0; start < show;) {
+            std::size_t end = start;
+            while (end < show && bytes[end] != '\n')
+                ++end;
+            out << "[bash +" << elapsed << "s] " << preview_line(std::string(bytes + start, end - start)) << '\n';
+            start = end + 1;
+        }
+        if (!remaining_)
+            out << "[bash] Live preview limit reached. Use /log after the command.\n";
+        std::cerr << out.str();
+    }
+    bool empty() const { return data_.empty(); }
+    bool truncated(std::size_t limit) const { return data_.size() > limit; }
+    std::string excerpt(std::size_t limit) const
+    {
+        if (!truncated(limit))
+            return data_;
+        return data_.substr(0, limit / 2) + "\n[Output truncated: middle omitted.]\n" +
+               data_.substr(data_.size() - limit / 2);
+    }
+private:
+    std::string data_;
+    std::size_t remaining_;
+};
+
 std::string capture(const std::string& command, unsigned int timeout, ToolActivity& activity, bool git)
 {
     const SignalScope signals;
-    const double deadline = clock_seconds() + timeout;
+    const double started = clock_seconds();
+    const double deadline = started + timeout;
     int ends[2];
     if (pipe(ends) != 0)
         throw std::runtime_error("Could not capture command output");
@@ -127,9 +172,7 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
     if (interruption) {
         if (git)
             throw std::runtime_error("Git status interrupted");
-        activity.failed = true;
-        activity.summary = "Command interrupted before launch.";
-        return activity.summary;
+        throw RequestCancelled("Command interrupted before launch; task cancelled");
     }
     const pid_t pid = fork();
     if (pid == 0) {
@@ -142,18 +185,24 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
     setpgid(pid, pid);
     sink.reset(-1);
 
-    std::string captured;
-    const std::size_t limit = 32UL * 1024UL;
-    bool truncated = false;
+    const bool live = !git && activity.access.live_output;
+    Output captured(live);
+    unsigned int next_notice = 1;
     bool timed_out = false;
     bool running = true;
     bool drained = false;
     while (running || !drained) {
         if (interruption)
             break;
-        if (clock_seconds() >= deadline) {
+        const double now = clock_seconds();
+        if (now >= deadline) {
             timed_out = true;
             break;
+        }
+        const unsigned int elapsed = static_cast<unsigned int>(now - started);
+        if (live && elapsed >= next_notice) {
+            std::cerr << "[bash +" << elapsed << "s] Running; Ctrl-C cancels the task.\n";
+            next_notice = elapsed + 5;
         }
         struct pollfd channel;
         channel.fd = source.get();
@@ -172,10 +221,7 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
                 source.reset(-1);
                 drained = true;
             } else if (count > 0) {
-                const std::size_t bytes = static_cast<std::size_t>(count);
-                const std::size_t room = limit - captured.size();
-                captured.append(data, bytes > room ? room : bytes);
-                truncated = truncated || bytes > room;
+                captured.append(data, static_cast<std::size_t>(count), elapsed);
             } else if (errno != EAGAIN && errno != EINTR) {
                 throw std::runtime_error("Could not read command output");
             }
@@ -209,19 +255,41 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
     else if (WIFSIGNALED(status))
         summary << "Command terminated by signal " << WTERMSIG(status);
     activity.failed = interruption || timed_out || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
-    activity.summary = summary.str() + (truncated ? " (output truncated)" : "");
+    activity.summary = summary.str() + (captured.truncated(model_limit) ? " (output truncated)" : "");
     if (git) {
         if (activity.failed)
             throw std::runtime_error("Git status failed: " + activity.summary);
         return captured.empty() ? "clean" : "changes";
     }
-    summary << "\n" << preview_text(captured);
-    if (truncated)
-        summary << "\n[Output truncated after 32 KiB of command output.]";
-    return summary.str();
+    activity.access.log_status = summary.str() + (captured.truncated(local_limit) ? " (local log truncated)" : "");
+    activity.access.log = captured.excerpt(local_limit);
+    if (interruption)
+        throw RequestCancelled("Command interrupted; task cancelled. Partial output not sent. Use /log to inspect it.");
+    return summary.str() + "\n" + preview_text(captured.excerpt(model_limit));
 }
 
 } // namespace
+
+void show_log(ToolAccess* access, const std::string& option)
+{
+    if (access && option == "clear")
+        access->clear_log();
+    if (!access || access->log_status.empty()) {
+        std::cout << "No recent Bash log.\n";
+        return;
+    }
+    const std::size_t size = 8192;
+    const std::size_t pages = std::max<std::size_t>(1, (access->log.size() + size - 1) / size);
+    std::size_t page = 1;
+    std::istringstream input(option);
+    if (!option.empty() && (option.find_first_not_of("0123456789") != std::string::npos ||
+        !(input >> page) || !page || page > pages)) {
+        std::cout << "Usage: /log [page 1-" << pages << "|clear]\n";
+        return;
+    }
+    std::cout << access->log_status << " | local log page " << page << '/' << pages << '\n'
+              << preview_text(access->log.substr((page - 1) * size, size)) << "\n--- end local log ---\n";
+}
 
 std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity)
 {
@@ -230,7 +298,9 @@ std::string shell_tool(const std::string& command, unsigned int timeout, ToolAct
     validate_text(command, 4096);
     std::ostringstream notice;
     notice << "Run this command in the workspace (not sandboxed, " << timeout << " second limit)\n"
-           << "and send its captured output to the model?\n--- command ---\n"
+           << "and send up to 32 KiB of output (head and tail) to the model?\n"
+           << "Local log: up to 256 KiB in memory. Live preview: "
+           << (activity.access.live_output ? "first 4 KiB" : "off") << ".\n--- command ---\n"
            << preview_text(command) << "\n--- end command ---";
     if (!activity.confirm(notice.str()))
         return "Denied by user; command did not run.";

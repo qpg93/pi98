@@ -88,6 +88,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Build feedback:** `--bash-timeout N` sets the command ceiling (default 30 seconds). Bash shows bounded live progress unless `--no-live-output` is set. `/log` pages the last in-memory command log. Long output preserves both ends. Ctrl-C aborts the command group and task without sending partial output.
+
           **File review:** `edit` accepts up to 64 nonoverlapping replacements against one original file with a single multi-hunk preview and atomic save. File changes support targets up to 1 MiB and retain the 16 KiB review bound. `/changes` lists recent file actions locally.
 
           **License:** Pi98 is distributed under the MIT License. The bundled picojson code retains its BSD-2-Clause license. Both source and binary packages include the full notices.

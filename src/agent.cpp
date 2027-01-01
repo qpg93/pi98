@@ -64,7 +64,7 @@ value schema(const char* name, const std::string& description, const char* first
     return value(tool);
 }
 
-array advertise(const Skills* automatic, std::set<std::string>& offered, bool resource, bool read_only)
+array advertise(const Skills* automatic, std::set<std::string>& offered, bool resource, const ToolAccess& access)
 {
     array tools;
     object read_options;
@@ -85,7 +85,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     search_options["path"] = value(path);
     tools.push_back(schema("grep", "Search UTF-8 files recursively for a case-sensitive literal, not a regex. Returns path:line:text.",
                            "pattern", 0, 0, search_options));
-    if (!read_only) {
+    if (!access.read_only) {
         tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
         object edit_options, replacements, pair, fields;
         fields["oldText"] = fields["newText"] = value(text_field());
@@ -105,7 +105,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
         tools.push_back(schema("edit", "Replace text in one UTF-8 file up to 1 MiB. Supply edits: [{oldText,newText}] or a single oldText and newText, not both. Each oldText must uniquely match the original; no overlaps. One review and atomic save.",
                                "path", 0, 0, edit_options));
         object bash_options;
-        bash_options["timeout"] = integer_property("Command timeout in seconds (default: 30)", 30);
+        bash_options["timeout"] = integer_property("Command timeout in seconds (defaults to the allowed maximum)", access.bash_timeout);
         tools.push_back(schema("bash", "Run a command in the workspace. Requires user approval.",
                                "command", 0, 0, bash_options));
     }
@@ -128,17 +128,19 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     return tools;
 }
 
-unsigned int timeout_argument(const object& args)
+unsigned int timeout_argument(const object& args, unsigned int maximum)
 {
+    if (!args.count("timeout"))
+        return maximum;
     const value& time = get(args, "timeout");
-    if (time.is<picojson::null>())
-        return 30;
     if (time.is<double>()) {
         const double seconds = time.get<double>();
-        if (seconds >= 1 && seconds <= 30 && seconds == static_cast<unsigned int>(seconds))
+        if (seconds >= 1 && seconds <= maximum && seconds == static_cast<unsigned int>(seconds))
             return static_cast<unsigned int>(seconds);
     }
-    throw std::runtime_error("timeout must be an integer from 1 to 30");
+    std::ostringstream error;
+    error << "timeout must be an integer from 1 to " << maximum;
+    throw std::runtime_error(error.str());
 }
 
 std::string invoke(const std::string& name, const object& args, const Skills* automatic,
@@ -155,7 +157,7 @@ std::string invoke(const std::string& name, const object& args, const Skills* au
         const std::string command = argument(args, "command");
         if (args.size() == 1 && activity.access.trusted.count(command))
             return native_lookup(command, activity);
-        return shell_tool(command, timeout_argument(args), activity);
+        return shell_tool(command, timeout_argument(args, activity.access.bash_timeout), activity);
     }
     if (name == "load_skill" && automatic && active) {
         const std::string selected = argument(args, "name");
@@ -240,7 +242,7 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
         return;
     }
     std::set<std::string> offered;
-    const array tools = advertise(automatic, offered, !active.name.empty(), access->read_only);
+    const array tools = advertise(automatic, offered, !active.name.empty(), *access);
     std::cout << "Workspace tools:";
     for (array::const_iterator it = tools.begin(); it != tools.end(); ++it)
         std::cout << ' ' << it->get("function").get("name").get<std::string>();
@@ -252,6 +254,9 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
         std::cout << access->limit << '\n';
     else
         std::cout << "none (64 per response)\n";
+    if (!access->read_only)
+        std::cout << "Bash timeout: " << access->bash_timeout << "s; live output: "
+                  << (access->live_output ? "on" : "off") << '\n';
 }
 
 std::string run_turn(const Model& model, Task& task, ToolAccess* access,
@@ -262,7 +267,7 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
     std::size_t& count = task.calls;
     for (;;) {
         std::set<std::string> offered;
-        const array tools = access ? advertise(automatic, offered, active && !active->name.empty(), access->read_only) : array();
+        const array tools = access ? advertise(automatic, offered, active && !active->name.empty(), *access) : array();
         Reply reply;
         try {
             reply = complete(model, history, tools, stream ? &output : 0, stats != 0, &output);
@@ -365,6 +370,8 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
                 if (!args.is<object>())
                     throw std::runtime_error("Tool arguments must be a JSON object");
                 result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active, activity));
+            } catch (const RequestCancelled&) {
+                throw; // Never send partial output or dispatch the rest of an interrupted batch.
             } catch (const std::runtime_error& err) {
                 activity.failed = true;
                 activity.summary = err.what();

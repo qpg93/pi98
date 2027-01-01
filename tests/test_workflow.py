@@ -3,6 +3,8 @@
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -99,11 +101,65 @@ def check_edits(f):
         term.close()
 
 
+def check_commands(f):
+    for bad in ('0', '3601', '30.5', '-1', '2s'):
+        assert subprocess.run([f.binary, '--bash-timeout', bad], capture_output=True).returncode == 2
+    f.tool('build', 'bash', command=r"printf 'BEGIN\033[2J\n'; printf '%040000d' 1; printf 'END' >&2; exit 7")
+    f.tool('oversize', 'bash', command="printf 'top'; printf '%0500000d' 0; printf 'bottom'")
+    f.tool('too slow', 'bash', command='touch never', timeout=121)
+    f.server.cases['interrupt'] = [[('bash', {'command': 'echo PARTIAL; sleep 15; touch late'}),
+                                    ('bash', {'command': 'touch next'})]]
+    term = f.chat('--bash-timeout', '120', '--no-auto-compact')
+    try:
+        assert b'120s' in term.command('/tools')
+        term.command('too slow')
+        assert 'from 1 to 120' in f.result() and not (f.work / 'never').exists()
+        term.send('build')
+        notice = term.expect(APPROVE)
+        assert b'120 second limit' in notice and b'32 KiB' in notice
+        out = term.command('y')
+        assert b'[bash +' in out and b'BEGIN\\x1b[2J' in out and b'\x1b[2J' not in out and b'Exit status: 7' in out
+        text = f.result()
+        assert 'BEGIN' in text and 'middle omitted' in text and text.endswith('END') and len(text) < 33000
+        before = len(f.server.requests)
+        assert b'page 1/5' in term.command('/log') and b'END' in term.command('/log 5')
+        assert b'Usage:' in term.command('/log 6') and len(f.server.requests) == before
+        assert b'No recent' in term.command('/log clear')
+        term.send('interrupt')
+        term.expect(APPROVE)
+        term.send('y')
+        term.expect(b'PARTIAL')
+        term.expect(b'Running; Ctrl-C')
+        os.kill(term.child.pid, signal.SIGINT)
+        assert b'task cancelled' in term.expect(Terminal.prompt)
+        assert b'PARTIAL' in term.command('/log') and len(f.server.requests) == before + 1
+        assert not (f.work / 'next').exists() and not (f.work / 'late').exists()
+        term.command('/new')
+        assert b'No recent' in term.command('/log')
+    finally:
+        term.close()
+    term = f.chat('--no-stream', '--no-live-output')
+    try:
+        term.send('oversize')
+        assert b'Live preview: off' in term.expect(APPROVE)
+        assert b'[bash +' not in term.command('y')
+        assert 'top' in f.result() and f.result().endswith('bottom')
+        log = term.command('/log')
+        assert b'local log truncated' in log and b'top' in log
+        last = int(log.split(b'page 1/')[1].split()[0])
+        assert b'bottom' in term.command('/log %d' % last)
+        for snapshot in f.agent.glob('.pi98-sessions/*/*.json'):
+            assert b'middle omitted' not in snapshot.read_bytes()
+    finally:
+        term.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         fixture = Fixture(str(Path(sys.argv[1]).resolve()), Path(tmp))
         try:
             check_edits(fixture)
+            check_commands(fixture)
         finally:
             fixture.close()
     print('Coding workflow tests passed')
