@@ -94,7 +94,7 @@ void Editor::complete()
                                            "/fork", "/export", "/undo", "/diff", "/checkpoint", "/restore", "/git", "/tasks", "/continue", "/discard",
                                            "/render", "/details", "/changes", "/log", "/log list", "/log find", "/log send", "/log clear",
                                            "/errors", "/build", "/build start", "/build cancel", "/permissions", "/permissions normal",
-                                           "/permissions reset", "/permissions read-only", "/permissions allow-reads",
+                                           "/permissions reset", "/permissions read-only", "/permissions allow-read ", "/permissions allow-reads",
                                            "/permissions trust pwd", "/permissions trust date -u", "/permissions trust uname -s"};
     if (project_ && project_->mentions && cursor_ == text_.size()) {
         std::string draft = text_;

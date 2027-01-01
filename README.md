@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Planning](#planning-in-ordinary-chat) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Build logs](#local-builds-and-diagnostics) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.18.1
+  ######   ##   #####    #####     Pi98 v0.19.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -229,7 +229,7 @@ Pi98 validates the selected configuration before switching. It keeps the convers
 - Configure an explicit provider and model with `api: "openai-completions"`. Set `baseUrl` to the API root (typically ending in `/v1`), not the full `/chat/completions` URL. Model-level `api` and `baseUrl` override provider values.
 - `apiKey` accepts a literal, `$NAME`, or `${NAME}`. An explicitly configured `Authorization` header takes precedence over the default Bearer header. Provider and model `headers` support the same credential syntax; model headers override provider headers. Credential commands (`!command`) are rejected, never executed.
 - Pi98 does not use Pi's `auth.json`, OAuth login, built-in model catalog, API extensions, other API protocols, or thinking settings. Unrelated settings and model metadata are ignored.
-- Use HTTPS for remote endpoints whenever possible. TLS certificate verification stays enabled, and Pi98 does not follow redirects. Each chat turn sends the current conversation to the configured endpoint. Workspace file contents require a one-time approval or a conversation read grant. Do not grant broad read access in a workspace containing secrets.
+- Use HTTPS for remote endpoints whenever possible. TLS certificate verification stays enabled, and Pi98 does not follow redirects. Each chat turn sends the current conversation to the configured endpoint. Workspace file contents require a one-time approval or a matching read grant. Do not grant broad read access in a workspace containing secrets.
 
 ### Use an HTTP-only gateway
 
@@ -340,7 +340,16 @@ Start Pi98 in the workspace directory. Terminal chat and terminal one-shot promp
 
 Type `/tools` in chat to see available tools, read permission and the call budget without contacting the model. By default, Pi98 keeps working through successive tool batches until the model answers, a request fails or you interrupt it. There is **no cumulative tool-call cap by default**. Long tasks may make many billable requests. Use `--max-tool-calls N` to impose a limit of 1–64 calls per prompt, including denied or unsuccessful calls. A batch that would exceed an explicit cap is rejected before it starts. Each individual model response is limited to 64 calls. The active history is limited to 32 user turns between compactions and a 1 MiB request; tool messages count toward the size but not the turn count.
 
-At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a non-hidden workspace read, listing or search, `a` allows **all eligible non-hidden workspace files, listings and search results** to be sent to the model for this conversation. This can include sensitive files. Automatic operations show the requested path and range or search query. Tool status and result summaries go to stderr with elapsed time excluding approval waits. `/new`, `/clear`, a successful resume, fork or model selection, or exit revokes the grant. It is never saved to disk. Hidden paths still require individual approval unless blocked outright; skill resources, changes and commands always need separate approval.
+At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For eligible non-hidden workspace reads and searches, additional choices are shown when applicable:
+
+| Key | Scope sent to the model without further approval |
+| --- | --- |
+| `f` | This file path, including future pages and revisions, for this conversation. |
+| `d` | The named directory and its non-hidden subtree for this conversation. For a file, the preview names its parent. Not offered for the workspace root. |
+| `t` | **All eligible workspace reads and searches** for the current task, including `/continue`, but not the next queued or typed prompt. |
+| `a` | **All eligible workspace reads and searches** for this conversation. |
+
+Grants can disclose sensitive data. `read`, `ls`, `find`, `grep` and `@` references share these scopes. A directory grant for `src/` does not cover `src-old/` or a search starting at `.`. An attachment batch is automatic only if every file is covered. Multi-file reviews do not offer `f` or `d`. Automatic operations still show paths, ranges or search queries. Tool status and summaries go to stderr with approval waits excluded. Use `/permissions` to inspect scopes and `/permissions reset` to revoke them. Mode changes, `/new`, `/clear`, successful resume, fork or model selection, and exit also revoke grants. They are never saved to disk. Hidden paths still require individual approval unless blocked outright; project instructions, skill resources, changes and commands require separate review.
 
 ### Permission modes
 
@@ -351,6 +360,8 @@ Normal mode asks for each change and each shell execution. `--read-only` enables
 | `/permissions` | Inspect mode, grants and locked policies locally. |
 | `/permissions read-only` | Revoke grants and block changes and commands. |
 | `/permissions normal` | Revoke grants and restore per-action review unless locked by the CLI. |
+| `/permissions allow-read src/parser.cpp` | Review a file path for this conversation. Use the literal relative path, including any spaces. |
+| `/permissions allow-read src/` | Review a directory subtree. A trailing slash requires a directory. Up to 64 file or subtree grants. |
 | `/permissions allow-reads` | Ask once to enable the same conversation grant as `a`. |
 | `/permissions trust pwd` | Confirm a single native lookup for this conversation. |
 | `/permissions reset` | Revoke grants without changing the mode or clearing history. |

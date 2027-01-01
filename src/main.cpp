@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.18.1"
+#define PI98_VERSION "0.19.0"
 #endif
 
 namespace {
@@ -177,7 +177,7 @@ void model_command(const std::string& args, const std::string& dir, pi98::Model&
     ui.clear_history();
     if (access) {
         access->clear_local();
-        if (access->allow_reads)
+        if (access->grants.all || access->grants.task || !access->grants.paths.empty())
             std::cerr << "pi98: workspace read permission reset\n";
         access->revoke();
     }
@@ -213,6 +213,9 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
     startup.welcome(model, access, ui.enabled(), ui.color(), options.banner);
     std::string line;
     for (;;) {
+        // A paused task keeps its grant for /continue, never for a queued prompt.
+        if (access && !task.paused)
+            access->grants.task = false;
         if (!queue.empty()) {
             line = queue.front();
             queue.pop_front();
@@ -483,7 +486,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                     task.text_only = true;
                     line.swap(excerpt);
                 } else if (access) {
-                    line = access->project.expand(line, access->allow_reads);
+                    line = access->project.expand(line, access->grants);
                     access->project.status.clear();
                 }
                 if (task.original.compare(0, 7, "/skill:") == 0)
@@ -737,7 +740,7 @@ int main(int argc, char* argv[])
         prompt = pi98::prompt_utf8(prompt, terminal);
         pi98::Skill active;
         if (access && (!prompt.empty() || !skill_path.empty()))
-            prompt = access->project.expand(prompt, access->allow_reads);
+            prompt = access->project.expand(prompt, access->grants);
         if (!skill_path.empty()) {
             active = pi98::load_skill(skill_path);
             prompt = use_skill(active, prompt);

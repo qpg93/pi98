@@ -271,7 +271,7 @@ bool review_whole(const std::string& path, const std::string& text, bool removin
             notice << "More pages follow. All must be approved before any change.";
         else
             notice << (removing ? "Delete this file?" : "Save plaintext Markdown? Future workspace reads could disclose this sensitive file.");
-        if (!approve(notice.str(), 0))
+        if (!approve(notice.str()))
             return false;
     } while (start < text.size());
     return true;
@@ -407,7 +407,7 @@ void journal_command(ToolAccess& access, const std::string& command, const std::
     for (std::size_t i = access.journal.size(); i > keep; --i) {
         const Undo& u = access.journal[i - 1];
         const bool ok = u.existed ? approve("Undo update to " + preview_line(u.path) + "\n" +
-            change_preview(u.after, u.before, access.color), 0) : review_whole(u.path, u.after, true);
+            change_preview(u.after, u.before, access.color)) : review_whole(u.path, u.after, true);
         if (!ok) {
             std::cout << "Undo declined. No files changed.\n";
             return;
@@ -448,7 +448,7 @@ std::string workspace_tool(const std::string& name, const picojson::object& args
         notice << "Read and send up to " << limit << " lines from " << shown_path << " starting at line " << offset
                << " (" << activity.page_bytes / 1024 << " KiB maximum) to the model.";
         const bool hidden = target.path()[0] == '.' || target.path().find("/.") != std::string::npos;
-        if (!activity.confirm(notice.str(), !hidden))
+        if (!activity.confirm(notice.str(), hidden ? "" : target.path()))
             return "Denied by user; no file contents were sent.";
         struct stat checked;
         if (fstat(file.get(), &checked) != 0 || !same_file(current, checked) || checked.st_nlink != 1)

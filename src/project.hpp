@@ -1,15 +1,29 @@
 #ifndef PI98_PROJECT_HPP
 #define PI98_PROJECT_HPP
 
+#include <set>
 #include <string>
 #include <vector>
 
 namespace pi98 {
 
+// Grants name workspace-relative paths, never descriptors or restored data.
+// A trailing slash distinguishes a subtree from a single file.
+struct ReadGrants {
+    ReadGrants() : all(false), task(false) {}
+    bool all, task;
+    std::set<std::string> paths;
+    const char* status() const;
+    bool covers(const std::string& path, bool file) const;
+    bool confirm(const std::string& preview, const std::vector<std::string>& targets, bool files);
+};
+
+bool read_target_file(const std::string& path);
+
 struct Project {
     Project() : instructions(false), mentions(false), git(false), decided(false) {}
     void configure(unsigned int& limit);
-    std::string expand(const std::string& prompt, bool& grant);
+    std::string expand(const std::string& prompt, ReadGrants& grants);
     void reset() { decided = false; status.clear(); }
     bool instructions, mentions, git, decided;
     std::string status;

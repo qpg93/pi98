@@ -409,7 +409,7 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
         const std::string price = stats.price(model);
         const std::string status = (context.empty() ? "" : context + " | ") +
             (price.empty() ? "" : price + " | ") + (stream ? "stream" : "buffered") +
-            (access ? (access->allow_reads ? " | tools: on | reads: auto" : " | tools: on | reads: ask") : " | tools: off") +
+            (access ? std::string(" | tools: on | reads: ") + access->grants.status() : " | tools: off") +
             " | " + workspace_;
         Editor editor(history_, access ? &access->project : 0);
         while (enabled_) {

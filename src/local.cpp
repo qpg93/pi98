@@ -138,28 +138,22 @@ double clock_seconds()
     return stamp.tv_sec + stamp.tv_nsec / 1000000000.0;
 }
 
-bool approve(const std::string& preview, bool* read_grant)
+std::string approval_answer(const std::string& preview)
 {
     if (!isatty(STDIN_FILENO) || !isatty(STDERR_FILENO))
-        return false;
-    if (read_grant && *read_grant) {
-        std::cerr << "[auto-read] " << preview << '\n';
-        return true;
-    }
+        return "";
     // Discard queued terminal input (for example, a multiline prompt paste).
     if (tcflush(STDIN_FILENO, TCIFLUSH) != 0)
         throw std::runtime_error("Cannot prepare the terminal for approval");
     std::cerr << '\n' << preview << '\n';
-    if (read_grant)
-        std::cerr << "[a] Allow non-hidden workspace reads, listings and searches for this conversation.\n";
     std::cerr << "Approve this action? [y/N]: " << std::flush;
     std::string answer;
-    if (!std::getline(std::cin, answer))
-        return false;
-    if (read_grant && answer == "a") {
-        *read_grant = true;
-        return true;
-    }
+    return std::getline(std::cin, answer) ? answer : "";
+}
+
+bool approve(const std::string& preview)
+{
+    const std::string answer = approval_answer(preview);
     return answer == "y" || answer == "yes";
 }
 

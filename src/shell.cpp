@@ -379,7 +379,7 @@ void BackgroundBuild::command(ToolAccess& access, const std::string& arg)
     notice << "Run this background Bash command (not sandboxed, " << access.bash_timeout
            << " second limit)?\nLocal log only, up to 256 KiB. No automatic model request.\n--- command ---\n"
            << preview_text(command) << "\n--- end command ---";
-    if (!approve(notice.str(), 0))
+    if (!approve(notice.str()))
         return;
     int ends[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0)
@@ -425,7 +425,7 @@ std::string git_status()
     if (access("/usr/bin/git", X_OK) != 0)
         throw std::runtime_error("Git is unavailable; branch display only");
     if (!approve("Run /usr/bin/git --no-pager status --porcelain locally?\n"
-                 "Git can run repository helpers (not sandboxed, 5 second limit). Nothing is sent to the model.", 0))
+                 "Git can run repository helpers (not sandboxed, 5 second limit). Nothing is sent to the model."))
         return "not checked";
     ToolAccess settings;
     ToolActivity activity(settings, "git");

@@ -273,10 +273,11 @@ bool fit_results(array& history, const array& tools, const Model& model, std::si
 ToolActivity::ToolActivity(ToolAccess& settings, const std::string& tool) :
     access(settings), task(0), page_bytes(read_page_bytes), label(preview_line(tool.substr(0, 64))), started(clock_seconds()), denied(false), failed(false) {}
 
-bool ToolActivity::confirm(const std::string& preview, bool workspace_read)
+bool ToolActivity::confirm(const std::string& preview, const std::string& read_path, bool file)
 {
     const double before = clock_seconds();
-    denied = !approve(preview, workspace_read ? &access.allow_reads : 0);
+    denied = read_path.empty() ? !approve(preview) :
+        !access.grants.confirm(preview, std::vector<std::string>(1, read_path), file);
     started += clock_seconds() - before; // Exclude time spent waiting for the user.
     if (!denied && (label == "bash" || label == "find" || label == "grep"))
         std::cerr << "[running] " << label << '\n';
@@ -313,7 +314,7 @@ void show_tools(const ToolAccess* access, const Skills* automatic, const Skill& 
     std::cout << "Workspace tools:";
     for (array::const_iterator it = tools.begin(); it != tools.end(); ++it)
         std::cout << ' ' << it->get("function").get("name").get<std::string>();
-    std::cout << "\nNon-hidden workspace reads and searches: " << (access->allow_reads ? "auto" : "ask")
+    std::cout << "\nNon-hidden workspace reads and searches: " << access->grants.status()
               << (access->read_only ? "\nChanges and commands: blocked (read-only); skill access: ask" :
                   "\nChanges, commands and skill access: ask")
               << "\nTool call limit per turn: ";

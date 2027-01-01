@@ -133,7 +133,8 @@ void Terminal::help() const
     h.item("/permissions", "Show the current mode, read grant and trusted lookups.");
     h.item("/permissions read-only", "Block changes, Bash, /build start, /git, /export, /undo, /checkpoint and /restore. Changing modes revokes all grants.");
     h.item("/permissions normal", "Restore per-action approval unless locked by --read-only.");
-    h.item("/permissions allow-reads", "Confirm automatic eligible workspace reads for this conversation.");
+    h.item("/permissions allow-read PATH", "Review a non-hidden file or directory subtree for this conversation. Up to 64 paths. A trailing slash requires a directory.");
+    h.item("/permissions allow-reads", "Confirm all eligible workspace reads for this conversation. At read prompts use y for once, f for a file, d for a subtree, t for the task or a for this conversation, when offered.");
     h.item("/permissions trust LOOKUP", "Confirm one exact native lookup: pwd, date -u or uname -s. No shell runs.");
     h.item("/permissions reset", "Revoke all grants without changing the mode.");
     h.section("Workspace and skills");

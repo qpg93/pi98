@@ -172,15 +172,17 @@ void Project::configure(unsigned int& limit)
     std::cerr << "pi98: applied .pi/pi98.json (use --no-project to skip project features)\n";
 }
 
-std::string Project::expand(const std::string& prompt, bool& grant)
+std::string Project::expand(const std::string& prompt, ReadGrants& grants)
 {
     std::string result = prompt;
     if (mentions) {
         const std::vector<Reference> files = references(prompt);
+        std::vector<std::string> targets;
         std::ostringstream notice;
         notice << "Send these workspace files to the model?";
         for (std::size_t i = 0; i < files.size(); ++i) {
             const Reference& file = files[i];
+            targets.push_back(file.path);
             const std::string text = select_lines(local_text(file.path, text_limit, false), file.range);
             const std::string block = attachment(file.path + file.range, text);
             notice << "\n  " << preview_line(file.path) << (file.range.empty() ? "" : " lines " + file.range)
@@ -188,7 +190,7 @@ std::string Project::expand(const std::string& prompt, bool& grant)
                    << " tokens)";
             result += block;
         }
-        if (!files.empty() && !approve(notice.str(), &grant))
+        if (!files.empty() && !grants.confirm(notice.str(), targets, true))
             throw std::runtime_error("File references declined; prompt not sent");
     }
     if (instructions && !decided) {
@@ -204,7 +206,7 @@ std::string Project::expand(const std::string& prompt, bool& grant)
                    << static_cast<std::size_t>(estimate_tokens(picojson::value(text).serialize()))
                    << " tokens) as project context for this chat?\n"
                    << "Decline to send the prompt without it.";
-            if (approve(notice.str(), 0))
+            if (approve(notice.str()))
                 result += attachment("AGENTS.md", text);
         }
         decided = true;

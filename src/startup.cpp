@@ -37,7 +37,7 @@ std::string tools(const ToolAccess* access)
 {
     if (!access) return "tools off";
     if (access->read_only) return "read-only";
-    return access->allow_reads ? "tools on, reads auto" : "tools on, reads ask";
+    return std::string("tools on, reads ") + access->grants.status();
 }
 
 std::string context(const Model& model)

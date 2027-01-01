@@ -173,7 +173,7 @@ public:
         needle_(query.fold ? lower_ascii(query.needle) : query.needle), entries_(0), scanned_(0),
         seen_(0), count_(0), skipped_(0), stopped_(false), next_(0) {}
 
-    void run(const std::string& path)
+    void run(const std::string& path, bool file = false)
     {
         if (path != ".") {
             for (std::size_t at = 0; at < path.size();) {
@@ -189,11 +189,13 @@ public:
         const std::string name = path.substr(slash + 1);
         Fd root(open_local(path, O_RDONLY | O_DIRECTORY));
         if (root.get() >= 0) {
+            if (file)
+                throw std::runtime_error("Search target changed from file to directory");
             if (path == "." || !excluded(name))
                 walk(root, path, 0);
             return;
         }
-        if (q_.tool == "grep" && path != ".") {
+        if (file && q_.tool == "grep" && path != ".") {
             Fd parent(open_local(slash == std::string::npos ? "." : path.substr(0, slash), O_RDONLY | O_DIRECTORY));
             struct stat info;
             if (parent.get() >= 0 && fstatat(parent.get(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 &&
@@ -444,9 +446,10 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
     if (!activity.access.project.ignore_rules.empty()) notice << " (.pi98ignore active)";
     notice << ": send up to " << query.limit << (name == "grep" ? " matching lines" : " paths")
            << " starting at result " << query.offset << " to the model (non-hidden only).";
-    if (!activity.confirm(notice.str(), true))
+    const bool file = name == "grep" && path != "." && read_target_file(path);
+    if (!activity.confirm(notice.str(), path, file))
         return "Denied by user; no search results were sent.";
-    search.run(path);
+    search.run(path, file);
     return search.result(activity);
 }
 
