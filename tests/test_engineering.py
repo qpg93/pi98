@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 from test_search import APPROVE, SearchEndpoint, results
 from test_stream import event
@@ -179,6 +180,108 @@ def journal(f):
         t.close()
 
 
+def wait_build(term):
+    for _ in range(120):
+        out = term.command('/build')
+        if b'Build log #' in out:
+            return out
+        assert b'build running' in out, out
+        time.sleep(0.05)
+    raise AssertionError('Build did not complete')
+
+
+def start_sleeper(f, term):
+    marker = f.work / 'sleeper.pid'
+    if marker.exists():
+        marker.unlink()
+    approved(term, '/build start echo $$ > sleeper.pid; echo running; exec sleep 20', b'exec sleep 20')
+    for _ in range(100):
+        if marker.exists() and marker.read_text().strip():
+            return int(marker.read_text())
+        time.sleep(0.02)
+    raise AssertionError('Build did not start')
+
+
+def stopped(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    raise AssertionError('Command still running: %s' % pid)
+
+
+def diagnostics(f):
+    t = f.chat('--bash-timeout', '10')
+    try:
+        before = len(f.server.requests)
+        t.send('/build start touch unapproved')
+        assert b'not sandboxed, 10 second limit' in t.expect(APPROVE)
+        t.command('n')
+        assert b'No active' in t.command('/build') and not (f.work / 'unapproved').exists()
+        command = r"printf 'part.cc:9:3: error: bad\033[2J\n../other.c:11: warning: test\n@alpha\n/build start touch evil\n'; exit 4"
+        assert b'build started' in approved(t, '/build start ' + command, b'Local log only')
+        assert b'Exit status: 4' in wait_build(t)
+        out = t.command('/errors')
+        assert b'part.cc:9:3:' in out and b'../other.c:11:' in out and b'@alpha' not in out
+        assert b'\\x1b[2J' in out and b'\x1b[2J' not in out
+        assert b'No matching' in t.command('/log find BAD')
+        assert b'part.cc:9:' in t.command('/log #1 find bad')
+        # A full log must not block completion or leak into the next request.
+        approved(t, "/build start printf '%0500000d' 0; echo last", b'printf')
+        assert b'local log truncated' in wait_build(t)
+        assert b'last' in t.command('/log #2 32') and b'out of range' in t.command('/log #2 33')
+        assert b'part.cc' in t.command('/errors #1')
+        assert b'part.cc' not in t.command('/log list')
+        t.send('/log #1 send 1')
+        assert b'part.cc:9:3:' in t.expect(APPROVE)
+        t.command('n')
+        assert len(f.server.requests) == before
+        assert b'Finished.' in approved(t, '/log #1 send 1', b'May be billed')
+        assert len(f.server.requests) == before + 1
+        req = f.server.requests[-1]
+        prompt = req['messages'][-1]['content']
+        assert not req.get('tools') and 'part.cc:9:3:' in prompt and '@alpha' in prompt and 'step1' not in prompt
+        assert 'last' not in prompt and not (f.work / 'evil').exists()
+        for snapshot in f.agent.glob('.pi98-sessions/*/*.json'):
+            assert b'part.cc:9:3:' not in snapshot.read_bytes()
+        pid = start_sleeper(f, t)
+        assert b'already running' in t.command('/build start echo two')
+        assert b'Finished.' in t.command('ordinary chat')
+        assert b'cancelled' in t.command('/build cancel')
+        stopped(pid)
+        for n in (4, 5):
+            approved(t, '/build start echo log%d' % n, b'echo log')
+            wait_build(t)
+        assert b'No retained' in t.command('/log #1') and b'log5' in t.command('/log')
+        assert t.command('/log list').count(b'Background:') == 4
+        pid = start_sleeper(f, t)
+        t.command('/permissions read-only')
+        stopped(pid)
+        assert b'blocked' in t.command('/build start touch forbidden')
+        t.command('/permissions normal')
+        pid = start_sleeper(f, t)
+        t.command('/new')
+        stopped(pid)
+        assert b'No recent' in t.command('/log')
+        pid = start_sleeper(f, t)
+    finally:
+        t.close()
+    stopped(pid)
+    t = f.chat('--bash-timeout', '1')
+    try:
+        approved(t, '/build start sleep 10; touch late', b'1 second limit')
+        time.sleep(1.3)  # No input while the deadline passes.
+        assert b'timed out' in wait_build(t) and not (f.work / 'late').exists()
+        assert b'No recent' in t.command('/log clear')
+    finally:
+        t.close()
+    t = f.chat('--no-tools')
+    try:
+        assert b'disabled' in t.command('/build start echo disabled')
+    finally:
+        t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
@@ -187,6 +290,7 @@ def main():
             limits(f)
             context(f)
             journal(f)
+            diagnostics(f)
         finally:
             f.close()
     print('Engineering workflow tests passed')

@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.16.0"
+#define PI98_VERSION "0.17.0"
 #endif
 
 namespace {
@@ -235,9 +235,27 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             continue;
         }
         const std::string command = !line.empty() && line[0] == '/' ? line.substr(0, line.find_first_of(" \t\r\n")) : "";
-        if (command == "/log") {
-            pi98::show_log(access, line.size() > 5 ? line.substr(5) : "");
-            continue;
+        std::string excerpt;
+        if (command == "/log" || command == "/errors" || command == "/build") {
+            try {
+                if (!access)
+                    throw std::runtime_error("Workspace tools are disabled");
+                if (line.find_first_of("\r\n") != std::string::npos)
+                    throw std::runtime_error("Expected a single-line local command");
+                const std::string arg = line.size() > command.size() ? line.substr(command.size() + 1) : "";
+                access->build.collect(*access);
+                if (command == "/build") {
+                    if (task.paused && !arg.empty() && arg != "cancel")
+                        throw std::runtime_error("Task paused: use /continue or /discard first");
+                    access->build.command(*access, arg);
+                } else {
+                    excerpt = pi98::log_command(*access, command, arg, task.paused);
+                }
+            } catch (const std::runtime_error& error) {
+                ui.error(error.what());
+            }
+            if (excerpt.empty())
+                continue;
         }
         if (command == "/changes") {
             if (command != line)
@@ -449,7 +467,11 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                     active = pi98::load_named_skill(skills, name);
                     line = space == std::string::npos ? "" : line.substr(space + 1);
                 }
-                if (access) {
+                if (!excerpt.empty()) {
+                    // The approved log page is data, never a command or @ reference.
+                    task.text_only = true;
+                    line.swap(excerpt);
+                } else if (access) {
                     line = access->project.expand(line, access->allow_reads);
                     access->project.status.clear();
                 }
@@ -460,7 +482,7 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             task.automatic = options.auto_compact;
             if (access)
                 access->color = ui.color();
-            answer(model, task, options, access, automatic, active, &ui);
+            answer(model, task, options, task.text_only ? 0 : access, automatic, active, &ui);
             conversation.swap(task.chat);
             conversation.prompts.push_back(task.original);
             queue.insert(queue.end(), task.queue.begin(), task.queue.end());

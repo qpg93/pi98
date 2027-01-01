@@ -11,14 +11,14 @@
 namespace pi98 {
 
 struct Task {
-    Task() : calls(0), repeats(0), paused(false), automatic(false) {}
+    Task() : calls(0), repeats(0), paused(false), automatic(false), text_only(false) {}
     Conversation chat;
     std::string original, steering, previous;
     std::deque<std::string> queue;
     std::set<std::string> used;
     std::map<std::string, struct stat> reads; // Only complete, still-visible pages of this task.
     std::size_t calls, repeats;
-    bool paused, automatic;
+    bool paused, automatic, text_only;
 };
 
 class EditingMode;

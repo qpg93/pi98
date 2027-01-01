@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <sstream>
 #include <stdexcept>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -150,15 +151,17 @@ public:
     {
         if (!truncated(limit))
             return data_;
-        return data_.substr(0, limit / 2) + "\n[Output truncated: middle omitted.]\n" +
-               data_.substr(data_.size() - limit / 2);
+        const std::string marker = "\n[Output truncated: middle omitted.]\n";
+        const std::size_t keep = limit - marker.size();
+        return data_.substr(0, keep / 2) + marker + data_.substr(data_.size() - (keep - keep / 2));
     }
 private:
     std::string data_;
     std::size_t remaining_;
 };
 
-std::string capture(const std::string& command, unsigned int timeout, ToolActivity& activity, bool git)
+std::string capture(const std::string& command, unsigned int timeout, ToolActivity& activity, bool git,
+                    int control = -1)
 {
     const SignalScope signals;
     const double started = clock_seconds();
@@ -174,6 +177,9 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
             throw std::runtime_error("Git status interrupted");
         throw RequestCancelled("Command interrupted before launch; task cancelled");
     }
+    struct pollfd channels[2] = { { source.get(), POLLIN, 0 }, { control, POLLIN, 0 } };
+    if (control >= 0 && poll(channels + 1, 1, 0) != 0)
+        throw std::runtime_error("Build cancelled before launch");
     const pid_t pid = fork();
     if (pid == 0) {
         source.reset(-1);
@@ -188,7 +194,7 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
     const bool live = !git && activity.access.live_output;
     Output captured(live);
     unsigned int next_notice = 1;
-    bool timed_out = false;
+    bool timed_out = false, cancelled = false;
     bool running = true;
     bool drained = false;
     while (running || !drained) {
@@ -204,15 +210,16 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
             std::cerr << "[bash +" << elapsed << "s] Running; Ctrl-C cancels the task.\n";
             next_notice = elapsed + 5;
         }
-        struct pollfd channel;
-        channel.fd = source.get();
-        channel.events = POLLIN;
-        channel.revents = 0;
-        const int ready = poll(&channel, 1, running ? 100 : 0);
+        channels[0].fd = source.get();
+        const int ready = poll(channels, 2, running ? 100 : 0);
         if (ready < 0 && errno == EINTR)
             continue;
         if (ready < 0)
             throw std::runtime_error("Could not poll command output");
+        if (channels[1].revents) {
+            cancelled = true; // Explicit cancellation or the client exited.
+            break;
+        }
         drained = ready == 0;
         if (ready > 0) {
             char data[4096];
@@ -242,11 +249,13 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
             }
         }
     }
-    if (timed_out || interruption)
+    if (timed_out || interruption || cancelled)
         child.stop_group();
     const int status = child.reap();
     std::ostringstream summary;
-    if (interruption)
+    if (cancelled)
+        summary << "Build cancelled.";
+    else if (interruption)
         summary << "Command interrupted.";
     else if (timed_out)
         summary << "Command timed out after " << timeout << " seconds.";
@@ -254,41 +263,143 @@ std::string capture(const std::string& command, unsigned int timeout, ToolActivi
         summary << "Exit status: " << WEXITSTATUS(status);
     else if (WIFSIGNALED(status))
         summary << "Command terminated by signal " << WTERMSIG(status);
-    activity.failed = interruption || timed_out || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
+    activity.failed = cancelled || interruption || timed_out || !WIFEXITED(status) || WEXITSTATUS(status) != 0;
     activity.summary = summary.str() + (captured.truncated(model_limit) ? " (output truncated)" : "");
     if (git) {
         if (activity.failed)
             throw std::runtime_error("Git status failed: " + activity.summary);
         return captured.empty() ? "clean" : "changes";
     }
-    activity.access.log_status = summary.str() + (captured.truncated(local_limit) ? " (local log truncated)" : "");
-    activity.access.log = captured.excerpt(local_limit);
+    activity.access.add_log(summary.str() + (captured.truncated(local_limit) ? " (local log truncated)" : ""),
+                            captured.excerpt(local_limit));
     if (interruption)
         throw RequestCancelled("Command interrupted; task cancelled. Partial output not sent. Use /log to inspect it.");
     return summary.str() + "\n" + preview_text(captured.excerpt(model_limit));
 }
 
+// The supervisor drains output and enforces the deadline even while the
+// parent is blocked in the editor, a model request or an approval prompt.
+// Only after the command group is stopped does it send a bounded result.
+void supervise(int channel, const std::string& command, unsigned int timeout)
+{
+    Fd quiet(open("/dev/null", O_RDWR | O_CLOEXEC));
+    if (setpgid(0, 0) != 0 || quiet.get() < 0 || dup2(quiet.get(), 0) < 0 ||
+        dup2(quiet.get(), 1) < 0 || dup2(quiet.get(), 2) < 0)
+        _exit(126);
+    std::string result;
+    try {
+        ToolAccess local;
+        local.live_output = false;
+        ToolActivity activity(local, "build");
+        capture(command, timeout, activity, false, channel);
+        const CommandLog& log = local.logs.back();
+        result = log.status + "\n" + log.text;
+    } catch (const std::runtime_error& error) {
+        result = preview_line(error.what()) + "\n";
+    }
+    for (std::size_t offset = 0; offset < result.size();) {
+        const ssize_t n = send(channel, result.data() + offset, result.size() - offset, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            _exit(1);
+        offset += n;
+    }
+    _exit(0);
+}
+
 } // namespace
 
-void show_log(ToolAccess* access, const std::string& option)
+void BackgroundBuild::stop()
 {
-    if (access && option == "clear")
-        access->clear_log();
-    if (!access || access->log_status.empty()) {
-        std::cout << "No recent Bash log.\n";
+    if (pid_ < 0)
+        return;
+    close(channel_); // The supervisor observes EOF and kills the command group.
+    int status;
+    while (waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
+    pid_ = channel_ = -1;
+}
+
+void BackgroundBuild::collect(ToolAccess& access, bool cancel)
+{
+    if (pid_ < 0)
+        return;
+    struct pollfd channel = { channel_, POLLIN, 0 };
+    if (cancel) {
+        if (shutdown(channel_, SHUT_WR) < 0 && errno != ENOTCONN) {
+            stop();
+            throw std::runtime_error("Build stopped without collecting partial output");
+        }
+    } else if (poll(&channel, 1, 0) <= 0) {
         return;
     }
-    const std::size_t size = 8192;
-    const std::size_t pages = std::max<std::size_t>(1, (access->log.size() + size - 1) / size);
-    std::size_t page = 1;
-    std::istringstream input(option);
-    if (!option.empty() && (option.find_first_not_of("0123456789") != std::string::npos ||
-        !(input >> page) || !page || page > pages)) {
-        std::cout << "Usage: /log [page 1-" << pages << "|clear]\n";
+    std::string result;
+    char data[8192];
+    for (;;) {
+        const ssize_t n = read(channel_, data, sizeof(data));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n == 0)
+            break;
+        if (n < 0 || result.size() + n > local_limit + 1024) {
+            stop();
+            throw std::runtime_error("Could not collect build output");
+        }
+        result.append(data, n);
+    }
+    stop();
+    const std::size_t split = result.find('\n');
+    if (split == std::string::npos)
+        throw std::runtime_error("Build supervisor exited without a result");
+    access.add_log("Background: " + preview_line(result.substr(0, split)), result.substr(split + 1));
+    access.project.status.clear();
+    std::cout << "Build log #" << access.log_id << " | " << access.logs.back().status << '\n';
+}
+
+void BackgroundBuild::command(ToolAccess& access, const std::string& arg)
+{
+    if (arg.empty() || arg == "cancel") {
+        if (pid_ < 0)
+            std::cout << "No active background build.\n";
+        else if (arg == "cancel")
+            collect(access, true);
+        else
+            std::cout << "Background build running. Use /build cancel to stop it.\n";
         return;
     }
-    std::cout << access->log_status << " | local log page " << page << '/' << pages << '\n'
-              << preview_text(access->log.substr((page - 1) * size, size)) << "\n--- end local log ---\n";
+    if (access.read_only)
+        throw std::runtime_error("Background builds blocked by read-only mode");
+    if (pid_ >= 0)
+        throw std::runtime_error("A background build is already running");
+    if (arg.compare(0, 6, "start ") != 0 || arg.find_first_not_of(" \t", 6) == std::string::npos)
+        throw std::runtime_error("Usage: /build [start COMMAND|cancel]");
+    const std::string command = arg.substr(6);
+    validate_text(command, 4096);
+    std::ostringstream notice;
+    notice << "Run this background Bash command (not sandboxed, " << access.bash_timeout
+           << " second limit)?\nLocal log only, up to 256 KiB. No automatic model request.\n--- command ---\n"
+           << preview_text(command) << "\n--- end command ---";
+    if (!approve(notice.str(), 0))
+        return;
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0)
+        throw std::runtime_error("Cannot create the build control channel");
+    Fd parent(ends[0]), worker(ends[1]);
+    if (fcntl(parent.get(), F_SETFD, FD_CLOEXEC) || fcntl(worker.get(), F_SETFD, FD_CLOEXEC))
+        throw std::runtime_error("Cannot protect the build control channel");
+    const pid_t pid = fork();
+    if (pid == 0) {
+        parent.reset(-1);
+        supervise(worker.get(), command, access.bash_timeout);
+        _exit(1);
+    }
+    if (pid < 0)
+        throw std::runtime_error("Cannot start the build supervisor");
+    setpgid(pid, pid);
+    pid_ = pid;
+    channel_ = parent.release();
+    access.project.status.clear();
+    std::cout << "Background build started. Use /build to check or /build cancel to stop.\n";
 }
 
 std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity)

@@ -18,8 +18,30 @@ struct Undo {
     bool existed;
 };
 
+struct CommandLog {
+    std::size_t id;
+    std::string status, text;
+};
+
+struct ToolAccess;
+
+class BackgroundBuild {
+public:
+    BackgroundBuild() : pid_(-1), channel_(-1) {}
+    ~BackgroundBuild() { stop(); }
+    void stop();
+    void command(ToolAccess& access, const std::string& arg);
+    void collect(ToolAccess& access, bool cancel = false);
+private:
+    BackgroundBuild(const BackgroundBuild&);
+    BackgroundBuild& operator=(const BackgroundBuild&);
+    pid_t pid_;
+    int channel_;
+};
+
 struct ToolAccess {
-    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0), bash_timeout(30), journal_bytes(0), group(0), checkpoint(0) {}
+    ToolAccess() : read_only(false), locked(false), allow_reads(false), color(false), live_output(true), limit(0),
+                   bash_timeout(30), log_id(0), journal_bytes(0), group(0), checkpoint(0) {}
     void revoke();
     bool read_only, locked;
     std::set<std::string> trusted;
@@ -28,13 +50,16 @@ struct ToolAccess {
     unsigned int limit, bash_timeout;
     Project project;
     std::deque<std::string> details, changes;
-    std::string log, log_status;
+    BackgroundBuild build;
+    std::deque<CommandLog> logs;
+    std::size_t log_id;
+    void add_log(const std::string& status, const std::string& text);
     std::deque<Undo> journal;
     std::size_t journal_bytes, group, checkpoint; // Checkpoint is one plus journal depth; zero means unset.
-    void clear_log() { log.clear(); log_status.clear(); }
     void clear_local()
     {
-        details.clear(); changes.clear(); clear_log();
+        build.stop();
+        details.clear(); changes.clear(); logs.clear();
         journal.clear(); journal_bytes = group = checkpoint = 0;
     }
 };
@@ -64,7 +89,7 @@ std::string change_preview(const std::string& old_text, const std::string& new_t
 std::string workspace_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string search_tool(const std::string& name, const picojson::object& arguments, ToolActivity& activity);
 std::string skill_file(const Skill& active, const std::string& path, ToolActivity& activity);
-void show_log(ToolAccess* access, const std::string& option);
+std::string log_command(ToolAccess& access, const std::string& command, const std::string& arg, bool paused);
 std::string shell_tool(const std::string& command, unsigned int timeout, ToolActivity& activity);
 std::string argument(const picojson::object& args, const char* key);
 

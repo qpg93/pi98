@@ -21,7 +21,7 @@ void report(const ToolAccess& access)
     std::cout << "Permission mode: " << (access.read_only ? "read-only" : "normal")
               << (access.locked ? " (locked by --read-only)" : "")
               << "\nNon-hidden workspace reads and searches: " << (access.allow_reads ? "auto" : "ask")
-              << "\nChanges, /undo, /export and Bash: " << (access.read_only ? "blocked" : "ask every time")
+              << "\nChanges, /undo, /restore, /export, Bash and /build start: " << (access.read_only ? "blocked" : "ask every time")
               << "\nHidden reads and skill resources: ask or blocked\nTrusted native lookups: ";
     if (access.trusted.empty())
         std::cout << "none";
@@ -36,6 +36,7 @@ void ToolAccess::revoke()
 {
     allow_reads = false;
     trusted.clear();
+    build.stop();
 }
 
 void permission_command(ToolAccess* access, const std::string& line)

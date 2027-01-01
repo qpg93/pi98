@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.16.0
+  ######   ##   #####    #####     Pi98 v0.17.0
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -335,7 +335,7 @@ At a prompt, enter `y` or `yes` to approve once, or press Enter to deny. For a n
 
 ### Permission modes
 
-Normal mode asks for each change and each shell execution. `--read-only` enables terminal tools and locks out `write`, `edit`, `bash`, `/git`, `/undo`, `/checkpoint`, `/restore` and `/export` for the whole process. Pi98 both omits blocked tools from the request and refuses them if the model calls them anyway. This restricts **workspace actions**, not network access or session storage. File reads can still send sensitive information to the provider. Combine `--read-only --no-session --no-project` when appropriate.
+Normal mode asks for each change and each shell execution. `--read-only` enables terminal tools and locks out `write`, `edit`, `bash`, `/build start`, `/git`, `/undo`, `/checkpoint`, `/restore` and `/export` for the whole process. Pi98 both omits blocked tools from the request and refuses them if the model calls them anyway. This restricts **workspace actions**, not network access or session storage. File reads can still send sensitive information to the provider. Combine `--read-only --no-session --no-project` when appropriate.
 
 | Chat command | Effect |
 | --- | --- |
@@ -373,8 +373,15 @@ Patterns are single-line UTF-8 strings of at most 256 bytes. Each call returns a
 - `/checkpoint` marks the current undo depth. `/restore` reverses subsequent Pi98 file saves. Only one marker is active; undoing past it or evicting a required record invalidates it. The before/after journal holds up to 64 saves or 8 MiB in memory, whichever comes first, and resets with `/changes`. It never stores Bash actions or grants.
 - Pi98 checks every target for external changes, reviews each inverse change, rechecks all targets after approval, and checks each again before writing. Declining any preview cancels the whole review. **Publication is per file, not an atomic transaction**: a late conflict or disk error can leave some changes reversed. Check the reported actions and `/diff`. There is no redo, shell rollback, Git reset or change to model history. Tell the model if its previous view is stale.
 - `bash` shows the full command before running it with `/bin/bash` from the workspace in a minimal environment. The default and maximum timeout is 30 seconds. Set `./pi98 --bash-timeout 300` for longer builds (1-3600 seconds); the model can request a shorter timeout, not raise this ceiling. The approval shows the actual limit. **Bash is not sandboxed:** an approved command can access anything your user can access. Stopping its process group cannot reverse side effects or guarantee that detached descendants stop.
-- Commands show elapsed time and up to the first 4 KiB of escaped output on stderr. `--no-live-output` hides this progress only. Pi98 sends the exit status and up to 32 KiB of combined stdout and stderr to the model, keeping the beginning and end when truncated. A timeout still reports a result; Ctrl-C cancels instead. Output can include secrets and consume billable context.
-- `/log` shows the last executed Bash command's local output in 8 KiB pages. Use `/log 2` for page two or `/log clear` to forget the local copy. Up to 256 KiB (head and tail) stays in memory, including interrupted output, until another command, `/new`, `/clear`, successful resume or fork, model selection or exit. The local log is not added to snapshots or sent by `/log`; clearing it does not erase prior tool results, `/details` or terminal scrollback.
+- Foreground Bash commands show elapsed time and up to the first 4 KiB of escaped output on stderr. `--no-live-output` hides this progress only. Pi98 sends the exit status and up to 32 KiB of combined stdout and stderr to the model, keeping the beginning and end when truncated. A timeout still reports a result; Ctrl-C cancels instead. Output can include secrets and consume billable context.
+
+### Local builds and diagnostics
+
+Use `/build start make -j2` to review and launch one background Bash command while you keep chatting. This is a **user command**, not a model tool. It uses the same workspace, minimal environment and `--bash-timeout` (default 30 seconds), without live output or automatic disclosure. Builds are not sandboxed and may modify files while you work. Do not put secrets in the command. Use `/build` for status, `/build cancel` to stop the group. Timeouts work even while Pi98 waits for input. Resetting permissions, switching permission mode or model, clearing, resuming, forking or exiting stops the build and drops any uncollected output. Detached processes and earlier changes may remain.
+
+- `/build`, `/errors` and `/log` collect finished builds. `/log list` lists the last four collected Bash or build logs (up to 256 KiB each, head and tail, memory only). `/log 2` shows page two of the latest log; `/log #3 2` selects log 3. Pages are 8 KiB before escaping. `/log clear` forgets collected logs, not a running build, previous tool results, `/details` or scrollback. Logs also clear with `/changes`.
+- `/errors [#ID]` shows `file:line:` and `file:line:column:` diagnostics without opening files. `/log #3 find undefined reference` searches for a case-sensitive literal. Both show up to 50 matches with bounded line previews. Numbers after `#ID:` count lines in the retained excerpt, not the original full stream.
+- `/log #3 send 2` asks before sending exactly the displayed page and status with the current conversation for a **text-only** explanation. Tools and file-reference expansion are disabled for that turn. This may incur charges; review the text for secrets. The page stays in active history and can be sent again with later requests. Snapshots store the original slash command rather than the raw page, but answers and summaries may quote it. Other log commands are local.
 
 For example, a model can request two replacements with one approval:
 
