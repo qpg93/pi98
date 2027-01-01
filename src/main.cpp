@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.20.1"
+#define PI98_VERSION "0.21.0"
 #endif
 
 namespace {

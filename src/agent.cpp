@@ -71,7 +71,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     object read_options;
     read_options["offset"] = integer_property("First line to read, one-based (default: 1)", read_range_max);
     read_options["limit"] = integer_property("Maximum requested lines (default and effective maximum: 2000)", read_range_max);
-    tools.push_back(schema("read", "Read a page of a UTF-8 workspace file by relative path. Returns up to 2000 lines or 50 KiB. Follow the reported offset to continue. The client handles read permissions.",
+    tools.push_back(schema("read", "Read a UTF-8 file by relative path. Prefer a narrow range around a grep hit. Up to 2000 lines or 50 KiB; use the reported next offset, not a repeat of the same page.",
                            "path", 0, 0, read_options));
     object search_options, path;
     path["type"] = value("string");
@@ -86,7 +86,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     search_options["excludeDir"] = value(filter);
     tools.push_back(schema("ls", "List a workspace directory, marking subdirectories with /. Prefer this to shell listing.",
                            0, 0, 0, search_options));
-    tools.push_back(schema("find", "Recursively find files by basename glob (* and ? only). Use path to select a directory.",
+    tools.push_back(schema("find", "Find files recursively by basename glob (* and ? only). Prefer this over shell discovery. Use grep for content.",
                            "pattern", 0, 0, search_options));
     path["description"] = value("Workspace-relative file or directory (default: .). Hidden entries and links are excluded.");
     search_options["path"] = value(path);
@@ -96,7 +96,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     tools.push_back(schema("grep", "Search UTF-8 files recursively. Default case-sensitive literal; set regex for extended regex (no counted repeats or backreferences), ignoreCase to fold case. Returns path:line:text.",
                            "pattern", 0, 0, search_options));
     if (!access.read_only) {
-        tools.push_back(schema("write", "Create or replace a UTF-8 workspace file. Requires user approval.", "path", "content"));
+        tools.push_back(schema("write", "Create or replace an entire UTF-8 workspace file. Prefer edit for targeted changes. Requires approval.", "path", "content"));
         object edit_options, replacements, pair, fields;
         fields["oldText"] = fields["newText"] = value(text_field());
         pair["type"] = value("object");
@@ -112,11 +112,11 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
         replacements["maxItems"] = value(64.0);
         edit_options = fields;
         edit_options["edits"] = value(replacements);
-        tools.push_back(schema("edit", "Replace text in one UTF-8 file up to 1 MiB. Supply edits: [{oldText,newText}] or a single oldText and newText, not both. Each oldText must uniquely match the original; no overlaps. One review and atomic save.",
+        tools.push_back(schema("edit", "Replace text in one UTF-8 file up to 1 MiB. Supply edits: [{oldText,newText}] or a single oldText and newText, not both. Match each oldText exactly once against the original, including whitespace. No overlaps. On mismatch read the affected range before revising. One review and atomic save.",
                                "path", 0, 0, edit_options));
         object bash_options;
         bash_options["timeout"] = integer_property("Command timeout in seconds (defaults to the allowed maximum)", access.bash_timeout);
-        tools.push_back(schema("bash", "Run a command in the workspace. Requires user approval.",
+        tools.push_back(schema("bash", "Run a command for builds, tests or tasks not covered by native tools. Prefer read, ls, find, grep and edit for file work. Requires approval; do not repeat a denied command.",
                                "command", 0, 0, bash_options));
     }
     if (automatic) {
@@ -190,7 +190,8 @@ std::string invoke(const std::string& name, const object& args, const Skills* au
 struct Call {
     std::string id;
     std::string name;
-    std::string args;
+    std::string args, error;
+    value input;
 };
 
 Call decode(const value& call, std::set<std::string>& used)
@@ -208,6 +209,15 @@ Call decode(const value& call, std::set<std::string>& used)
     result.args = argument(data, "arguments");
     if (result.id.empty() || result.id.size() > 256 || !used.insert(result.id).second)
         throw std::runtime_error("Missing, oversized, or duplicate tool call ID");
+    try {
+        if (result.args.size() > 6 * text_limit + 4096)
+            throw std::runtime_error("Tool arguments exceed the size limit");
+        result.input = parse_json(result.args, "tool arguments");
+        if (!result.input.is<object>())
+            throw std::runtime_error("Tool arguments must be a JSON object");
+    } catch (const std::runtime_error& error) {
+        result.error = error.what(); // Return one error for this ID, not a partial batch.
+    }
     return result;
 }
 
@@ -400,7 +410,10 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
             object args, serialized;
             args["name"] = value(call.name);
             args["arguments"] = value(call.args);
-            signature += value(args).serialize();
+            // Object keys are sorted by picojson. Keep strings, array order,
+            // call order and the exact original wire arguments intact.
+            signature += value(call.name).serialize();
+            signature += call.error.empty() ? call.input.serialize() : value(call.args).serialize();
             serialized["id"] = value(call.id);
             serialized["type"] = value("function");
             serialized["function"] = value(args);
@@ -443,12 +456,9 @@ std::string run_turn(const Model& model, Task& task, ToolAccess* access,
             activity.cache = access->cache_reads ? &task.cache : 0;
             activity.page_bytes = page_budget(model, baseline + added, bytes, decoded.size() - i);
             try {
-                if (call.args.size() > 6 * text_limit + 4096)
-                    throw std::runtime_error("Tool arguments exceed the size limit");
-                const value args = parse_json(call.args, "tool arguments");
-                if (!args.is<object>())
-                    throw std::runtime_error("Tool arguments must be a JSON object");
-                result["content"] = value(invoke(call.name, args.get<object>(), automatic, offered, active, activity));
+                if (!call.error.empty())
+                    throw std::runtime_error(call.error);
+                result["content"] = value(invoke(call.name, call.input.get<object>(), automatic, offered, active, activity));
             } catch (const RequestCancelled&) {
                 throw; // Never send partial output or dispatch the rest of an interrupted batch.
             } catch (const std::runtime_error& err) {

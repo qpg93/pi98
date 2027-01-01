@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 from test_engineering import Gateway
-from test_search import APPROVE
+from test_search import APPROVE, results
 from test_workflow import Fixture
 
 
@@ -61,12 +61,57 @@ def compaction(f):
             t.close()
 
 
+def tool_quality(f):
+    target = f.work / 'demo.cpp'
+    source = 'first\nitem\nitem\nlast\nPRIVATE_LINE\n'
+    a = ('grep', {'path': 'demo.cpp', 'pattern': 'item', 'offset': 1})
+    b = ('grep', {'offset': 1, 'pattern': 'item', 'path': 'demo.cpp'})
+    c = ('grep', dict(a[1], offset=2))
+    f.server.cases['repeat'] = [[a], [b], [a]]
+    f.server.cases['different'] = [[a], [b], [c]]
+    f.server.cases['ordered'] = [[a, c], [c, b], [a, c]]
+    def edit(*words):
+        return ('edit', {'path': 'demo.cpp', 'edits': [{'oldText': word, 'newText': 'updated'} for word in words]})
+    f.server.cases['errors'] = [[edit('last', 'absent'), edit('first', 'item'), edit('last', 'irst', 'first')]]
+    f.server.cases['repair'] = [[edit('missing')], [('read', {'path': 'demo.cpp', 'limit': 1})], [edit('first')]]
+    for mode in ('--stream', '--no-stream'):
+        target.write_text(source)
+        t = f.chat(mode, '--no-session', '--no-auto-compact')
+        try:
+            t.command('errors')
+            missing, multiple, overlap = results(f.server, 3)
+            assert 'Edit 2/2 failed: oldText not found' in missing
+            assert 'Edit 2/2 failed: oldText has multiple matches' in multiple
+            assert 'Edits 3 and 2 overlap' in overlap
+            assert 'PRIVATE_LINE' not in str(f.server.requests[-1]) and target.read_text() == source
+            t.send('repeat')
+            t.expect(APPROVE)
+            out = t.command('t')
+            assert b'third identical' in out and out.count(b'[ok] grep') == 2
+            for scenario, count in [('different', 3), ('ordered', 6)]:
+                t.send(scenario)
+                t.expect(APPROVE)
+                out = t.command('t')
+                assert b'Finished.' in out and out.count(b'[ok] grep') == count
+            t.send('repair')
+            assert b'Read and send' in t.expect(APPROVE)
+            t.send('y')
+            assert b'Update demo.cpp' in t.expect(APPROVE)
+            assert b'Finished.' in t.command('y')
+            assert target.read_text() == source.replace('first', 'updated')
+            assert 'PRIVATE_LINE' not in str(f.server.requests[-1])
+            assert t.command('/changes').count(b'updated demo.cpp') == 1
+        finally:
+            t.close()
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         os.environ['HOME'] = tmp
         f = Fixture(str(Path(sys.argv[1]).resolve()), Path(tmp), Gateway)
         try:
             compaction(f)
+            tool_quality(f)
         finally:
             f.close()
     print('Task completion tests passed')

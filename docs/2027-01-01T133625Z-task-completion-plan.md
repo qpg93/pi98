@@ -13,6 +13,8 @@ Each version gets offline smoke, loopback/PTY and standalone bundle checks, upda
 
 - **v0.20.1:** GCC 14.2 smoke, loopback/PTY integration and the standalone bundle passed. Two JSONL files of 35,100 bytes each now take one summary request at 32K in both transports with automatic and manual compaction, followed by a successful 16,000-byte attachment. Also tested a shorter complete prefix selected locally, zero requests for an irreducible turn, cancellation, invalid summaries and mid-task call/result preservation.
 
+- **v0.21.0:** GCC smoke, integration and bundle checks passed. Streamed and buffered tests distinguish failed item 2/2 and overlapping original indices, repair an edit via a separately approved targeted read, and keep nearby private text out of the transcript. Reordered keys stopped a third equivalent batch; different offsets and reordered calls completed. Scripted results do not measure real-model tool selection.
+
 ## Later candidates
 
 - v0.24: terminal history search, multiline drafts, paste, completion and compact review with plain fallback.

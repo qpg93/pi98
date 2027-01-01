@@ -91,6 +91,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Tool feedback:** Failed edits identify the original replacement number and explain missing, ambiguous or overlapping matches without returning source excerpts. Reordering JSON keys no longer defeats the consecutive-batch guard. Tool guidance favors targeted reads, native searches and exact edits.
+
           **Compaction:** Summaries no longer double-escape JSON-heavy text. Local preflight can select fewer complete older turns before a single paid request, without retrying requests or replaying tools.
 
           **Large projects:** Repeated deep reads and paged searches reuse bounded task-local line offsets and match counts after rechecking files. `--no-read-cache` disables reuse, including unchanged pages. Fuzzy completion skips unnecessary metadata lookups when file types are available. Ctrl-C cancels an active native search and its task without sending partial results.

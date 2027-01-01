@@ -125,9 +125,12 @@ private:
 };
 
 struct Replacement {
-    std::size_t start, length;
+    std::size_t start, length, index;
     std::string text;
-    bool operator<(const Replacement& other) const { return start < other.start; }
+    bool operator<(const Replacement& other) const
+    {
+        return start < other.start || (start == other.start && index < other.index);
+    }
 };
 
 std::string apply_edits(const std::string& source, const picojson::object& args)
@@ -144,28 +147,43 @@ std::string apply_edits(const std::string& source, const picojson::object& args)
         throw std::runtime_error("Expected path, oldText and newText");
     }
     std::vector<Replacement> patches;
-    for (std::size_t i = 0; i < (edits ? edits->size() : 1); ++i) {
-        if (edits && (!(*edits)[i].is<picojson::object>() || (*edits)[i].get<picojson::object>().size() != 2))
-            throw std::runtime_error("Each edit needs only oldText and newText");
-        const picojson::object& pair = edits ? (*edits)[i].get<picojson::object>() : args;
-        const std::string match = argument(pair, "oldText");
-        if (match.empty())
-            throw std::runtime_error("oldText must be nonempty");
-        Replacement patch;
-        patch.start = source.find(match);
-        if (patch.start == std::string::npos || source.find(match, patch.start + 1) != std::string::npos)
-            throw std::runtime_error("oldText must match exactly once in the original file");
-        patch.length = match.size();
-        patch.text = argument(pair, "newText");
-        patches.push_back(patch);
+    const std::size_t count = edits ? edits->size() : 1;
+    for (std::size_t i = 0; i < count; ++i) {
+        try {
+            if (edits && (!(*edits)[i].is<picojson::object>() || (*edits)[i].get<picojson::object>().size() != 2))
+                throw std::runtime_error("Each edit needs only oldText and newText");
+            const picojson::object& pair = edits ? (*edits)[i].get<picojson::object>() : args;
+            const std::string match = argument(pair, "oldText");
+            if (match.empty())
+                throw std::runtime_error("oldText must be nonempty");
+            Replacement patch;
+            patch.index = i + 1;
+            patch.start = source.find(match);
+            if (patch.start == std::string::npos)
+                throw std::runtime_error("oldText not found; it must match exactly once. Read the current range and check whitespace.");
+            if (source.find(match, patch.start + 1) != std::string::npos)
+                throw std::runtime_error("oldText has multiple matches; it must match exactly once. Include more surrounding text.");
+            patch.length = match.size();
+            patch.text = argument(pair, "newText");
+            patches.push_back(patch);
+        } catch (const std::runtime_error& error) {
+            // Do not disclose source lines or excerpts without read approval.
+            std::ostringstream out;
+            out << "Edit " << i + 1 << '/' << count << " failed: " << error.what();
+            throw std::runtime_error(out.str());
+        }
     }
     std::sort(patches.begin(), patches.end());
     std::string result;
     std::size_t at = 0;
     for (std::size_t i = 0; i < patches.size(); ++i) {
         const Replacement& p = patches[i];
-        if (p.start < at)
-            throw std::runtime_error("Edits overlap in the original file");
+        if (p.start < at) {
+            std::ostringstream out;
+            out << "Edits " << patches[i - 1].index << " and " << p.index
+                << " overlap in the original file. Combine them into one replacement.";
+            throw std::runtime_error(out.str());
+        }
         result.append(source, at, p.start - at);
         result += p.text;
         at = p.start + p.length;
