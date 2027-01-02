@@ -58,7 +58,7 @@ void print_help()
     h.item("-c, --continue", "Resume the latest compatible chat in this workspace. Interactive only.");
     h.item("--no-banner", "Skip the startup guide and its skill scan. Keep the permission and storage notice. --auto-skills still discovers skills.");
     h.item("--no-session", "Do not read or save sessions. Interactive chat saves locally by default.");
-    h.item("--plain", "Use a simple line prompt without the inline editor or colors.");
+    h.item("--plain", "Use a simple line prompt without the inline editor or colors. Keep terminal lines below 4095 bytes or use a UTF-8 pipe.");
     h.item("--check-terminal", "Check locale, editor mode and CJK width locally. No configuration or network needed.");
     h.item("--terminal-encoding NAME", "Override the terminal encoding: UTF-8, GBK, GB2312 or GB18030. Match the terminal menu. Pipes and files stay UTF-8.");
     h.item("--ascii", "Use plain mode and escape non-ASCII terminal replies. Does not change model text or saved sessions.");
@@ -141,7 +141,7 @@ void Terminal::help() const
     h.item("/permissions trust LOOKUP", "Confirm one exact native lookup: pwd, date -u or uname -s. No shell runs.");
     h.item("/permissions reset", "Revoke all grants without changing the mode.");
     h.section("Workspace and skills");
-    h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes prefixes, then tries fuzzy file matches in the subtree. Use --no-project to keep mentions literal.");
+    h.item("@path or @\"path with spaces\"", "Attach a workspace file in tool mode. Tab completes prefixes, then tries fuzzy file matches. Fenced blocks, @( and @* stay literal. Use @@name for literal @name, or --no-project to disable expansion.");
     h.item("@path#L10-L25", "Attach exact lines, even from large files. Use #L10 for one line or put the suffix after the closing quote. Selected text must fit 64 KiB.");
     h.item("AGENTS.md", "In tool mode, Pi98 offers to include this workspace file with your first prompt. Use --no-project to skip project features.");
     h.item("/git", "Review and approve a local Git status check. Nothing is sent to the model.");
@@ -166,7 +166,7 @@ void Terminal::help() const
     h.item("/skill:<name> [task]", "Send the skill instructions and optional task to the model.");
     h.section("Controls");
     h.item("/startup", "Show local shortcuts, model limits, permissions and skill names. No model request.");
-    h.item("/help", "Show this help.");
+    h.item("/help", "Show this help. Unknown slash commands are not sent; start with a word to discuss literal slash text.");
     h.item("/quit", "Exit chat.");
     if (enabled_) {
         h.section("Editor keys");

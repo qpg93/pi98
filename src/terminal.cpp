@@ -447,6 +447,12 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
         std::cout << "> " << std::flush;
         if (!std::getline(std::cin, line))
             return false;
+        // Linux canonical input can silently discard everything after byte
+        // 4095. At that boundary even an exact fit cannot be distinguished.
+        if (line.size() >= 4095) {
+            error("Plain terminal line may be truncated; prompt not sent. Use fewer than 4095 bytes, the inline editor or a UTF-8 pipe.");
+            continue;
+        }
         try {
             line = prompt_utf8(line, true);
             return true;

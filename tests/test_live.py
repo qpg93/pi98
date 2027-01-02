@@ -1,5 +1,6 @@
 """Live control, usage and safe in-turn compaction fixtures (Python 2/3)."""
 from __future__ import print_function
+import errno
 import json
 import os
 import shutil
@@ -13,6 +14,15 @@ from test_terminal import Chat, END
 
 
 class Gateway(Endpoint):
+    def __init__(self, *args):
+        # Python 2 flushes again after do_POST and on close even when /pause
+        # intentionally disconnected curl during send_bytes().
+        try:
+            Endpoint.__init__(self, *args)
+        except (IOError, OSError) as error:
+            if not getattr(self, 'pausing', False) or error.errno not in (errno.EPIPE, errno.ECONNRESET):
+                raise
+
     def do_POST(self):
         size = int(self.headers['Content-Length'])
         data = self.rfile.read(size)
@@ -22,6 +32,7 @@ class Gateway(Endpoint):
         self.server.requests.append(req)
         messages = req['messages']
         prompt = messages[-1]['content']
+        self.pausing = prompt == 'pause'
         summary = messages[0]['role'] == 'system'
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')

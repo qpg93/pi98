@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.23.0"
+#define PI98_VERSION "0.23.1"
 #endif
 
 namespace {
@@ -247,6 +247,17 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                 ui.set_guide(startup.guide(model, access, active, true, true));
             if (!ui.prompt(model, options.stream, access, conversation.stats, line))
                 break;
+        }
+        // Ignore trailing blanks on bare commands only. Never trim command
+        // arguments (especially shell input and paths), or execute a paste.
+        if (!line.empty() && line[0] == '/' && line.compare(0, 7, "/skill:") != 0) {
+            if (line.find_first_of("\r\n") != std::string::npos) {
+                ui.error("Expected a single-line local command");
+                continue;
+            }
+            const std::size_t blank = line.find_first_of(" \t");
+            if (blank != std::string::npos && line.find_first_not_of(" \t", blank) == std::string::npos)
+                line.erase(blank);
         }
         if (line == "/startup") {
             startup.discover(automatic, dir, project_skills);
@@ -481,6 +492,11 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
             } catch (const std::runtime_error& error) {
                 ui.error(std::string(error.what()) + " (model unchanged)");
             }
+            continue;
+        }
+        if (!command.empty() && !continuing && excerpt.empty() && line != "/compact" && line != "/skills" &&
+            line.compare(0, 7, "/skill:") != 0) {
+            ui.error("Unknown or invalid command; use /help. To send literal slash text, start with a word.");
             continue;
         }
         if (continuing && !extend_budget(task.chat.stats.task, options)) {

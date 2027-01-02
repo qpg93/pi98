@@ -10,6 +10,8 @@ The previous milestones shipped. Testing on CentOS 7.7 showed a one-second uploa
 
 For each milestone: smoke, loopback and PTY, standalone script, exact-commit GCC and Clang CI, separate annotated tag, published checksums and binary smoke test. Build the verified script on CentOS 7, run isolated offline fixtures with system curl, install the checked pair and compare both files. Preserve user configuration and clean staging. Neither PTYs nor CentOS 7 establish graphical IME or EL6 support.
 
+- **v0.23.1:** Local GCC smoke, integration and standalone bundle checks passed. Stock CentOS 7.7 GCC 4.8.5 compiled the same bundle; smoke and 13 Python 2-compatible offline suites passed, including 10 encoding cases. With curl 7.29.0 the eight-request loopback fixture observed no Expect header or previous one-second wait. Tested 4,094 bytes intact, 4,095/4,096/8,192 refused in plain chat, an intact 8,192-byte pipe, bad commands, escaped references, RTL and nested fence lengths. Adjusted the live test for Python 2 flushing a deliberately disconnected pause response and reran it on both hosts. No live provider or graphical test.
+
 ## Later candidates
 
 - v0.26: optional review, debugging, legacy C++, RTL, UVM and timing skills.

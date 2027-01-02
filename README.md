@@ -7,7 +7,7 @@ Pi98 supports streaming chat, local Agent Skills, workspace tools and private lo
 [Build](#build-on-centos-6-or-rhel-6-from-one-file) · [Terminal check](#gnome-terminal-on-centos-6-and-rhel-6) · [Configure](#reuse-pis-model-configuration) · [Planning](#planning-in-ordinary-chat) · [Sessions](#local-sessions) · [Projects](#project-context-and-file-references) · [Editor](#terminal-editor) · [Context](#thinking-usage-and-context) · [Tools](#workspace-tools) · [Build logs](#local-builds-and-diagnostics) · [Skills](#use-agent-skills)
 
 ```text
-  ######   ##   #####    #####     Pi98 v0.23.0
+  ######   ##   #####    #####     Pi98 v0.23.1
   ##   ##      ##   ##  ##   ##    example / code-model
   ######   ##   ######   #####     Enter send    Ctrl-J newline
   ##       ##       ##  ##   ##    Esc pause     Ctrl-C cancel
@@ -33,7 +33,7 @@ With the executable on hand and a provider configured, start in your project dir
 ./pi98 -v --no-tools "Say hello"     # Make a request with timing diagnostics
 ```
 
-In chat, type `/help` for commands and editor keys. Both help screens put each description on an indented line below its label and wrap the text for the terminal. To page the CLI reference, use `./pi98 --help | more`. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
+In chat, type `/help` for commands and editor keys. A leading `/` is reserved for commands. Unknown or malformed commands stay local; start with a word to discuss `/paths` or commands. Trailing spaces on a bare command are ignored, not spaces in its arguments. Both help screens put each description on an indented line below its label and wrap the text for the terminal. To page the CLI reference, use `./pi98 --help | more`. A single prompt on the command line or stdin produces one answer without saving a session. Put options before the prompt; use `--` before a prompt starting with `-`.
 
 ## Build on CentOS 6 or RHEL 6 from one file
 
@@ -182,7 +182,7 @@ The editor shows the current provider and model, streaming and tool modes, works
 
 Pasting in a terminal with bracketed paste support inserts text, including newlines, without sending it. Press Enter to submit. For terminals without bracketed paste, use Ctrl-J to enter multiple lines or pipe the prompt instead. Drafts are limited to 64 KiB. Pi98 remembers up to 64 inputs in memory only, skipping consecutive duplicates. `/clear`, selecting a model or exiting clears input recall. Approval answers are never added to recall.
 
-The editor uses POSIX terminal controls and the system UTF-8 locale for character widths. It needs no additional packages. `--plain` keeps the original line prompt. Pi98 also uses plain input for `TERM=dumb`, non-UTF-8 locales, redirected streams or unavailable terminal dimensions. Set `NO_COLOR=1` to disable colors without disabling editing. One-shot prompts do not start the editor.
+The editor uses POSIX terminal controls and the system UTF-8 locale for character widths. It needs no additional packages. `--plain` keeps the original line prompt. Linux canonical input can silently truncate a long line, so Pi98 rejects plain interactive lines of 4,095 raw bytes or more, even an exact fit. Use shorter lines, the inline editor or a UTF-8 pipe for longer text. Pi98 also uses plain input for `TERM=dumb`, non-UTF-8 locales, redirected streams or unavailable terminal dimensions. Set `NO_COLOR=1` to disable colors without disabling editing. One-shot prompts do not start the editor.
 
 ### Reply formatting and tool previews
 
@@ -280,6 +280,8 @@ For a slow remote gateway, optionally set these fields on its provider in `model
 
 The connection limit covers DNS, TCP, and TLS setup. It defaults to 30 seconds and accepts integers from 1 to 120. The request limit covers the entire transfer. It defaults to 120 seconds, accepts integers from 1 to 600, and cannot be shorter than the connection limit.
 
+Pi98 suppresses curl's automatic `Expect: 100-continue` header so legacy clients can upload tool requests without waiting for an interim response. TLS verification, timeouts and the no-retry policy are unchanged.
+
 On curl exit 28, Pi98 reports the latest phase curl recorded. A longer deadline can help a slow connection, but it cannot fix an unreachable endpoint. Pi98 does not automatically retry or resend requests, including tool results. `--check-config` validates the settings without contacting the gateway.
 
 ## Project context and file references
@@ -299,7 +301,7 @@ Compare @src/main.cpp#L10-L25 with @"design notes.txt"#L3
 Explain @sim.log#L150000-L150030
 ```
 
-Start a reference at the beginning of the prompt or after whitespace. Separate it from punctuation with a space. Email addresses remain literal. In the inline editor press Tab at the end of a path prefix to complete it, descend into a directory or see matches. If the prefix matches nothing, Tab searches eligible filenames under that directory for the typed characters in order, ignoring ASCII case. For example, `@sgnmgr` can match `src/SignalManager.cpp`. A unique hit completes the path; multiple hits show up to eight suggestions without changing the draft. A partial scan does not auto-select a file. Completion is local and does not contact the model. For command-line use, quote the entire prompt so the shell preserves the inner quotes.
+Start a reference at the beginning of the prompt or after whitespace. Separate it from punctuation with a space. Email addresses, RTL event controls (`@(posedge clk)` and `@*`) and lines inside backtick or tilde fences stay literal. When mentions are enabled, type `@@name` for a literal `@name` outside fences (for example `@@staticmethod`); quote a path beginning with `@`, `(` or `*` to attach it. Escapes are not processed inside attachment text or old prompts. In the inline editor press Tab at the end of a path prefix to complete it, descend into a directory or see matches. If the prefix matches nothing, Tab searches eligible filenames under that directory for the typed characters in order, ignoring ASCII case. For example, `@sgnmgr` can match `src/SignalManager.cpp`. A unique hit completes the path; multiple hits show up to eight suggestions without changing the draft. A partial scan does not auto-select a file. Completion is local and does not contact the model. For command-line use, quote the entire prompt so the shell preserves the inner quotes.
 
 By default the entire file is attached. Append `#L10-L25` for lines 10 through 25 inclusive, or `#L3` for just the third line. A range must exist in full. Put the suffix **outside** quotes; quote the entire filename for a literal `#L` in the path. A whole-file attachment must fit 64 KiB. With a line range, the **selected text** must fit 64 KiB, even if the file is much larger. Pi98 scans from the start without retaining skipped lines; it validates the selected UTF-8 text and refuses incomplete, oversized or changing ranges. Tab can complete large files too. Pi98 lists paths, selected ranges, bytes and approximate token costs before sending. Declining cancels the prompt. `a` grants conversation-wide eligible workspace reads, **not just the named files**. The limit is eight distinct attachments from regular files. No hidden paths, traversal, symbolic links, hard links or special files. `AGENTS.md` still has a whole-file limit of 64 KiB. Use the paginated `read` tool for longer excerpts. Attachments consume context and can increase billing. Resume restores original reference text, not file contents, and does not expand old references again.
 

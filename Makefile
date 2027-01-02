@@ -38,6 +38,7 @@ test-integration: build/pi98
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_engineering.py ./build/pi98
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_reliability.py ./build/pi98
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_completion.py ./build/pi98
+	PYTHONDONTWRITEBYTECODE=1 python3 tests/test_legacy.py ./build/pi98
 
 bundle:
 	python3 tools/make_bundle.py --output dist/pi98-source.sh --version "$(VERSION)" \

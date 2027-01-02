@@ -65,14 +65,51 @@ std::string selected_text(const std::string& path, const std::string& range)
     return read_line_range(fd.get(), first, last);
 }
 
-// Never scan skill bodies, restored prompts, file contents or model output.
-std::vector<Reference> references(const std::string& prompt)
+// A fence line and its contents are examples, not attachment requests.
+class Fences {
+public:
+    Fences() : marker_(0), width_(0) {}
+    bool skip(const std::string& line)
+    {
+        const std::size_t at = line.find_first_not_of(" \t");
+        if (at != std::string::npos && (line[at] == '`' || line[at] == '~')) {
+            std::size_t end = at;
+            while (end < line.size() && line[end] == line[at]) ++end;
+            if (!marker_ && end - at >= 3) {
+                marker_ = line[at];
+                width_ = end - at;
+            } else if (marker_ == line[at] && end - at >= width_ &&
+                       line.find_first_not_of(" \t\r", end) == std::string::npos) {
+                marker_ = 0;
+                return true;
+            }
+        }
+        return marker_ != 0;
+    }
+private:
+    char marker_;
+    std::size_t width_;
+};
+
+bool literal_at(const std::string& line, std::size_t pos)
 {
-    std::vector<Reference> files;
+    return pos < line.size() && (line[pos] == '(' || line[pos] == '*' || line[pos] == '@');
+}
+
+void references(const std::string& prompt, std::vector<Reference>& files, std::string& result)
+{
+    std::size_t copied = 0;
     for (std::size_t pos = 0; (pos = prompt.find('@', pos)) != std::string::npos;) {
         const std::size_t start = pos++;
         if ((start && !space(prompt[start - 1])) || pos == prompt.size() || space(prompt[pos]))
             continue;
+        if (literal_at(prompt, pos)) {
+            if (prompt[pos] == '@' && pos + 1 < prompt.size() && !space(prompt[pos + 1])) {
+                result.append(prompt, copied, start - copied);
+                copied = pos;
+            }
+            continue;
+        }
         const bool quoted = prompt[pos] == '"';
         if (quoted)
             ++pos;
@@ -97,7 +134,7 @@ std::vector<Reference> references(const std::string& prompt)
             break;
         pos = end + 1;
     }
-    return files;
+    result.append(prompt, copied, std::string::npos);
 }
 
 std::string attachment(const std::string& name, const std::string& text)
@@ -168,9 +205,18 @@ void Project::configure(unsigned int& limit)
 
 std::string Project::expand(const std::string& prompt, ReadGrants& grants)
 {
-    std::string result = prompt;
-    if (mentions) {
-        const std::vector<Reference> files = references(prompt);
+    std::string result;
+    if (mentions && prompt.find('@') != std::string::npos) {
+        // Only newly typed user text is scanned, never attachment contents.
+        std::vector<Reference> files;
+        Fences fences;
+        std::istringstream input(prompt);
+        std::string line;
+        while (std::getline(input, line)) {
+            if (fences.skip(line)) result += line;
+            else references(line, files, result);
+            if (!input.eof()) result += '\n';
+        }
         std::vector<std::string> targets;
         std::ostringstream notice;
         notice << "Send these workspace files to the model?";
@@ -186,6 +232,8 @@ std::string Project::expand(const std::string& prompt, ReadGrants& grants)
         }
         if (!files.empty() && !grants.confirm(notice.str(), targets, true))
             throw std::runtime_error("File references declined; prompt not sent");
+    } else {
+        result = prompt;
     }
     if (instructions && !decided) {
         std::string text;
@@ -227,7 +275,14 @@ bool Project::complete_reference(std::string& draft, std::string& hint) const
     std::size_t start = draft.rfind('@');
     while (start != std::string::npos && start && !space(draft[start - 1]))
         start = draft.rfind('@', start - 1);
-    if (start == std::string::npos)
+    if (start == std::string::npos || literal_at(draft, start + 1))
+        return false;
+    Fences fences;
+    std::istringstream lines(draft);
+    std::string line;
+    bool skip = false;
+    while (std::getline(lines, line)) skip = fences.skip(line);
+    if (skip)
         return false;
     const bool quoted = draft.compare(start, 2, "@\"") == 0;
     const std::string input = draft.substr(start + (quoted ? 2 : 1));

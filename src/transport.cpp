@@ -188,7 +188,8 @@ std::string request(const pi98::Model& model, const std::string& json, EventStre
     if (model.verbose)
         std::cerr << "[request] " << (stream ? "stream" : "buffered") << " | JSON bytes: " << json.size() << '\n';
     const Interrupt interrupt;
-    std::string config = header_option("Content-Type: application/json");
+    // Legacy curl otherwise waits for 100 Continue before many tool uploads.
+    std::string config = header_option("Content-Type: application/json") + header_option("Expect:");
     if (stream && !model.headers.count("accept"))
         config += header_option("Accept: text/event-stream");
     for (picojson::object::const_iterator it = model.headers.begin(); it != model.headers.end(); ++it)
