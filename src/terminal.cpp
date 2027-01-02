@@ -2,6 +2,7 @@
 #include "editor.hpp"
 #include "live.hpp"
 #include "encoding.hpp"
+#include "render.hpp"
 #include "local.hpp"
 
 #include <algorithm>
@@ -52,7 +53,7 @@ void handle_signal(int number)
 // Keep signal handlers async-safe; unwind the editor before stopping or exiting.
 class EditingMode {
 public:
-    explicit EditingMode(bool live = false) : count_(0), active_(false), live_(live)
+    EditingMode() : count_(0), active_(false)
     {
         if (tcgetattr(STDIN_FILENO, &saved_) != 0)
             return;
@@ -72,16 +73,14 @@ public:
         raw.c_cc[VTIME] = 0;
         if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
             active_ = true;
-            if (!live_)
-                std::cout << "\033[?2004h" << std::flush;
+            std::cout << "\033[?2004h" << std::flush;
         }
     }
     ~EditingMode()
     {
         if (active_) {
             while (tcsetattr(STDIN_FILENO, TCSANOW, &saved_) != 0 && errno == EINTR) {}
-            if (!live_)
-                std::cout << "\033[?2004l" << std::flush;
+            std::cout << "\033[?2004l" << std::flush;
         }
         while (count_) {
             --count_;
@@ -95,7 +94,7 @@ private:
     struct termios saved_;
     struct sigaction previous_[sizeof(signals) / sizeof(signals[0])];
     std::size_t count_;
-    bool active_, live_;
+    bool active_;
 };
 
 Live::Live(Task* task, unsigned int window) : task_(task), window_(window), column_(0), tokens_(0),
@@ -112,7 +111,7 @@ void Live::begin(double tokens)
     last_ = 0;
     column_ = 0;
     escape_ = false;
-    mode_ = new EditingMode(true);
+    mode_ = new EditingMode();
 }
 
 void Live::clear()
@@ -190,6 +189,10 @@ void Live::tick()
         const ssize_t n = read(STDIN_FILENO, data, sizeof(data));
         for (ssize_t i = 0; i < n; ++i) {
             const unsigned char key = data[i];
+            if (draft_.pasting()) {
+                draft_.input(key);
+                continue;
+            }
             if (key == 3)
                 throw RequestCancelled();
             if (key == 27) {
@@ -233,6 +236,23 @@ void Live::tick()
 
 namespace {
 
+// Search hints can include typed UTF-8. Do not split a scalar at the edge.
+std::string clipped_hint(const std::string& hint, std::size_t width)
+{
+    mbstate_t state = mbstate_t();
+    std::size_t i = 0;
+    while (i < hint.size()) {
+        wchar_t wc;
+        const std::size_t n = mbrtowc(&wc, hint.data() + i, hint.size() - i, &state);
+        if (!n || n > hint.size() - i) break;
+        const int cells = wcwidth(wc);
+        if (cells < 0 || static_cast<std::size_t>(cells) > width) break;
+        width -= cells;
+        i += n;
+    }
+    return hint.substr(0, i);
+}
+
 // Only the frame below the committed transcript belongs to us. Never enter
 // the alternate screen, hide the hardware cursor or erase the scrollback.
 class Frame {
@@ -262,7 +282,7 @@ public:
         }
         const std::size_t capacity = width - 2;
         std::vector<std::string> rows(1);
-        const std::string& text = editor.text();
+        const std::string& text = editor.display();
         std::size_t column = 0, cursor_row = 0, cursor_col = 0;
         mbstate_t state = mbstate_t();
         for (std::size_t i = 0; ; ) {
@@ -312,7 +332,7 @@ public:
             footer = "/startup full list | Ctrl-O close";
         else if (first + count < rows.size())
             footer = "More below | " + footer;
-        output << style(color, muted, footer.substr(0, width));
+        output << style(color, muted, clipped_hint(footer, width));
         above_ = extra + 1 + cursor_row - first;
         output << '\r' << "\033[" << count + 1 + extra - above_ << 'A' << "\033[" << cursor_col << 'C';
         std::cout << output.str() << std::flush;
@@ -393,6 +413,44 @@ void Terminal::error(const std::string& message) const
     std::cerr << style(color_, "\033[1;31m", "pi98: ") << message << '\n';
 }
 
+void Terminal::reply_preview(const std::string& answer, bool render)
+{
+    folded_reply_.clear();
+    std::size_t end = 0, lines = 0;
+    while (end < answer.size() && end < 2048 && lines < 12)
+        if (answer[end++] == '\n') ++lines;
+    while (end && end < answer.size() && (static_cast<unsigned char>(answer[end]) & 0xc0) == 0x80) --end;
+    assistant();
+    Renderer renderer(render && color_);
+    renderer.write(answer.substr(0, end));
+    std::cout << '\n';
+    if (end != answer.size()) {
+        folded_reply_ = answer;
+        std::cout << "[Reply folded; /render last to show in full.]\n";
+    }
+}
+
+void Terminal::expand_reply() const
+{
+    if (folded_reply_.empty()) {
+        std::cout << "No folded reply.\n";
+        return;
+    }
+    Renderer::plain(folded_reply_, std::cout);
+    std::cout << '\n';
+}
+
+void Terminal::retain(const std::string& draft)
+{
+    if (draft.empty()) return;
+    if (draft_.size() + draft.size() + (draft_.empty() ? 0 : 1) > text_limit) {
+        error("Pending draft exceeds 64 KiB; new draft not retained or sent");
+        return;
+    }
+    if (!draft_.empty()) draft_ += '\n';
+    draft_ += draft;
+}
+
 bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
                       const UsageStats& stats, std::string& line)
 {
@@ -412,6 +470,8 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
             (access ? std::string(" | tools: on | reads: ") + access->grants.status() : " | tools: off") +
             " | " + workspace_;
         Editor editor(history_, access ? &access->project : 0);
+        editor.restore(draft_);
+        draft_.clear();
         while (enabled_) {
             Editor::Action result;
             {
@@ -438,7 +498,7 @@ bool Terminal::prompt(const Model& model, bool stream, const ToolAccess* access,
                     history_.push_back(line);
                 if (history_.size() > 64)
                     history_.erase(history_.begin());
-                std::cout << style(color_, cyan, "You  ") << line << "\n\n" << std::flush;
+                std::cout << style(color_, cyan, "You  ") << editor.display() << "\n\n" << std::flush;
             }
             return true;
         }

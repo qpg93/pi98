@@ -30,7 +30,8 @@ struct Project {
     std::vector<std::string> ignore_rules;
     bool ignores(const std::string& name, bool directory) const;
     bool ignores_directory(const std::string& path) const;
-    bool complete_reference(std::string& draft, std::string& hint) const;
+    bool complete_reference(std::string& draft, std::string& hint, std::size_t& start,
+                            std::vector<std::string>& choices) const;
 };
 
 std::string branch_label();

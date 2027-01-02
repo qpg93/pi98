@@ -219,6 +219,56 @@ def exercise(binary, root, server):
             chat.close()
 
 
+def editor_keys(binary, root, server):
+    def last():
+        return server.requests[-1]['messages'][-1]['content'].encode('utf-8')
+
+    scalar = u'\u754c'.encode('utf-8')
+    for mode in ('--stream', '--no-stream'):
+        chat = Chat(binary, root, flags=(mode, '--no-session', '--no-tools'), color=False, cols=40)
+        try:
+            chat.ready()
+            assert b'Done.' in chat.enter(b'earlier ' + scalar)
+            assert b'Done.' in chat.enter(b'latest ' + scalar)
+            before = len(server.requests)
+            chat.write(b'\x12' + scalar + b'\x12\r')
+            chat.expect(b'earlier ' + scalar)
+            assert len(server.requests) == before
+            chat.enter(b'!')
+            assert last() == b'earlier ' + scalar + b'!'
+            chat.enter(b'AB\x1b[D\x12missing\x07X')
+            assert last() == b'AXB'
+            chat.enter(b'\x12' + scalar + b'\x7flatest\r?')
+            assert last() == b'latest ' + scalar + b'?'
+            chat.enter(b'1234\n' + scalar + b'\n123\x1b[A\x1b[AX')
+            assert last() == b'123X4\n' + scalar + b'\n123'
+            chat.enter(b'line\nsecond\x1b[H\x1b[C\x1b[B!')
+            assert last() == b'line\ns!econd'
+            chat.enter(b'one ' + scalar + b' two\x1b[1;5D\x1b[1;5D-\x1b[1;5C+')
+            assert last() == b'one -' + scalar + b' +two'
+            before = len(server.requests)
+            chat.enter(b'/us\t')
+            chat.enter(b'/u\t\t')
+            chat.enter(b'/u\t\x1b[Z')
+            assert len(server.requests) == before
+            for paste in (b'row\n' * 8 + b'end', scalar * 400):
+                chat.write(b'prefix \x1b[200~' + paste + b'\x1b[201~')
+                chat.expect(b'[Pasted ')
+                chat.write(b'\x10')
+                chat.expect(b'end' if paste.endswith(b'end') else scalar * 4)
+                chat.write(b'\x10')
+                chat.expect(b'[Pasted ')
+                assert len(server.requests) == before
+                chat.enter(b'')
+                assert last() == b'prefix ' + paste
+                before += 1
+            chat.enter(b'/clear')
+            chat.enter(b'\x12fresh')
+            assert last() == b'fresh'
+        finally:
+            chat.close()
+
+
 def main():
     root = tempfile.mkdtemp(prefix='pi98-ui-')
     server = Server(('127.0.0.1', 0), DelayedEndpoint)

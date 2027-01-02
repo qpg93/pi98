@@ -133,6 +133,21 @@ def run(binary, root, server):
                 assert not any(m['role'] == 'tool' for m in messages)
                 assert 'tool_call_id' in server.requests[-2]['messages'][1]['content']
             app.enter(b'/clear')
+        # An unfinished draft is not a queue entry or an approval, even
+        # across multiple requests. Bracketed CR must not submit a correction.
+        server.gate.clear()
+        before = len(server.requests)
+        app.write(b'wait\r')
+        app.expect(b' Waiting')
+        app.write(b'/queue follow up\r\x1b[200~unsent\r\ndraft\x1b[201~')
+        app.expect(b'unsent\\x0adraft')
+        server.gate.set()
+        app.expect(b'Queued: follow up')
+        app.expect(b'Unsent draft')
+        assert len(server.requests) == before + 2
+        app.enter(b'!')
+        assert server.requests[-1]['messages'][-1]['content'] == 'unsent\ndraft!'
+        app.enter(b'/clear')
         server.loop = True
         app.write(b'loop\r')
         app.expect(b'Approve this action? [y/N]: ')

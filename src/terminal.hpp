@@ -14,7 +14,11 @@ public:
     bool color() const { return color_; }
     bool prompt(const Model& model, bool stream, const ToolAccess* access,
                 const UsageStats& stats, std::string& line);
-    void clear_history() { history_.clear(); }
+    void clear_history() { history_.clear(); draft_.clear(); folded_reply_.clear(); }
+    void reply_preview(const std::string& answer, bool render);
+    void expand_reply() const;
+    void clear_preview() { folded_reply_.clear(); }
+    void retain(const std::string& draft);
     void set_guide(const std::vector<std::string>& lines) { guide_ = lines; }
     void help() const;
     void assistant() const;
@@ -22,7 +26,7 @@ public:
 private:
     bool enabled_;
     bool color_;
-    std::string workspace_;
+    std::string workspace_, draft_, folded_reply_;
     std::vector<std::string> history_, guide_;
 };
 

@@ -12,6 +12,8 @@ For each milestone: smoke, loopback and PTY, standalone script, exact-commit GCC
 
 - **v0.23.1:** Local GCC smoke, integration and standalone bundle checks passed. Stock CentOS 7.7 GCC 4.8.5 compiled the same bundle; smoke and 13 Python 2-compatible offline suites passed, including 10 encoding cases. With curl 7.29.0 the eight-request loopback fixture observed no Expect header or previous one-second wait. Tested 4,094 bytes intact, 4,095/4,096/8,192 refused in plain chat, an intact 8,192-byte pipe, bad commands, escaped references, RTL and nested fence lengths. Adjusted the live test for Python 2 flushing a deliberately disconnected pause response and reran it on both hosts. No live provider or graphical test.
 
+- **v0.24.0:** GCC smoke, integration, standalone build and workspace benchmark checks passed. The CentOS 7.7 source build and all 13 compatible suites passed. Exercised Ctrl-R selection and cancellation, wide characters, short intervening lines, word jumps, Tab and Shift-Tab (including spaces and fuzzy paths), folded and expanded pastes, queued replies, drafts, history isolation and Ctrl-C. Corrected first reverse completion to choose the last match. Also tested opt-in `/render compact` at the line and UTF-8 byte edges, full local expansion, unchanged requests and resets. Full streaming display remains the default; no tool approval is shortened. v0.23.1 passed both CI jobs, download checks and post-install comparison on CentOS 7.
+
 ## Later candidates
 
 - v0.26: optional review, debugging, legacy C++, RTL, UVM and timing skills.

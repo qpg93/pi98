@@ -20,6 +20,10 @@ class RenderEndpoint(Endpoint):
         self.send_header('Content-Type', 'text/event-stream' if req['stream'] else 'application/json')
         self.end_headers()
         chunks = ['# Title\n| Col |\n`', '``sv\nmodule demo;\n', '```\n+added\n-removed\n\x1b[2Jalive']
+        if prompt == 'many':
+            chunks = ['line\n' * 12, 'END_MARKER\x1b[2J']
+        if prompt == 'wide':
+            chunks = ['z' * 2047, u'\u754cEND_MARKER']
         usage = {'prompt_tokens': 30, 'completion_tokens': 10}
         if req['stream']:
             if prompt == 'sample':
@@ -49,6 +53,20 @@ def check(binary, root, server, flags, color):
         assert b'Estimated cost: ~$0.000100' in chat.enter(b'/usage')
         chat.enter(b'/render off')
         assert b'\x1b[1;35mmodule' not in chat.enter(b'format')
+        assert b'display: compact' in chat.enter(b'/render compact')
+        for prompt in (b'many', b'wide'):
+            out = chat.enter(prompt)
+            assert b'folded' in out and b'END_MARKER' not in out
+            count = len(server.requests)
+            full = chat.enter(b'/render la\t')
+            assert b'END_MARKER' in full and b'\x1b[2J' not in full and len(server.requests) == count
+            if prompt == b'wide':
+                assert u'\u754c'.encode('utf-8') in full
+                assert 'END_MARKER' in server.requests[-1]['messages'][-2]['content']
+        chat.enter(b'/render full')
+        assert b'No folded' in chat.enter(b'/render last')
+        assert b'END_MARKER' in chat.enter(b'many')
+        chat.enter(b'/clear')
         if not flags and color:
             chat.write(b'sample\r')
             chat.expect(b'Approve this action? [y/N]: ')

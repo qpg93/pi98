@@ -164,7 +164,8 @@ std::vector<std::string> Startup::guide(const Model& model, const ToolAccess* ac
             lines.push_back("            /skill:" + names_[i]);
     lines.push_back("[Shortcuts]");
     if (editor) {
-        lines.push_back("  Enter send  |  Ctrl-J newline  |  Up/Down history  |  Tab complete");
+        lines.push_back("  Enter send  |  Ctrl-J newline  |  Up/Down lines or history");
+        lines.push_back("  Ctrl-R search  |  Tab/Shift-Tab choices  |  Ctrl-P expand paste");
         lines.push_back("  Esc pause request  |  Ctrl-C clear/cancel  |  Ctrl-D exit if empty");
         lines.push_back("  During a reply: Enter steer  |  Alt-Enter queue  |  /pause");
     }

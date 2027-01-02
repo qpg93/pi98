@@ -15,16 +15,16 @@
 #include <unistd.h>
 
 #ifndef PI98_VERSION
-#define PI98_VERSION "0.23.1"
+#define PI98_VERSION "0.24.0"
 #endif
 
 namespace {
 
 struct Options {
     Options() : stream(true), plain(false), thinking(false), usage(false), auto_compact(true),
-                sessions(true), resume(false), render(true), verbose(false), banner(true), window(0), max_tokens(0),
+                sessions(true), resume(false), render(true), compact_display(false), verbose(false), banner(true), window(0), max_tokens(0),
                 max_requests(0), task_tokens(0) {}
-    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render, verbose, banner;
+    bool stream, plain, thinking, usage, auto_compact, sessions, resume, render, compact_display, verbose, banner;
     unsigned int window, max_tokens, max_requests, task_tokens;
     pi98::TaskBudget budget() const { return pi98::TaskBudget(max_requests, task_tokens); }
 };
@@ -42,13 +42,14 @@ std::string agent_dir()
 
 class TerminalText : public pi98::TextSink {
 public:
-    TerminalText(const pi98::Terminal* ui, const Options& options, pi98::Task& task, unsigned int window) :
-        ui_(ui), show_(options.thinking), thinking_(false), started_(false), ticks_(0),
+    TerminalText(pi98::Terminal* ui, const Options& options, pi98::Task& task, unsigned int window) :
+        ui_(ui), show_(options.thinking), thinking_(false), started_(false), compact_(options.compact_display), ticks_(0),
         live_(ui && ui->enabled() ? &task : 0, window), render_(options.render && ui && ui->color()) {}
     virtual void begin(double tokens) { live_.begin(tokens); }
     virtual void tick() { live_.tick(); }
     virtual void progress(double tokens) { live_.update(tokens); }
     ~TerminalText() { end_message(); }
+    void retain_draft() { if (ui_) ui_->retain(live_.draft()); }
     virtual void waiting()
     {
         if (ui_ && ui_->enabled() && !started_ && !thinking_) {
@@ -82,7 +83,8 @@ public:
     virtual void delta(const std::string& text)
     {
         live_.clear();
-        live_.track(text);
+        live_.track(text, !compact_);
+        if (compact_) return;
         stop_waiting();
         end_thinking();
         if (!started_ && ui_)
@@ -104,24 +106,27 @@ private:
             std::cout << "\r\033[K" << std::flush;
         ticks_ = 0;
     }
-    const pi98::Terminal* ui_;
-    bool show_, thinking_, started_;
+    pi98::Terminal* ui_;
+    bool show_, thinking_, started_, compact_;
     unsigned int ticks_;
     pi98::Live live_;
     pi98::Renderer render_;
 };
 
 void answer(const pi98::Model& model, pi98::Task& task, const Options& options,
-            pi98::ToolAccess* access, const pi98::Skills* automatic, pi98::Skill& active, const pi98::Terminal* ui = 0)
+            pi98::ToolAccess* access, const pi98::Skills* automatic, pi98::Skill& active, pi98::Terminal* ui = 0)
 {
     pi98::Conversation& conversation = task.chat;
     TerminalText output(ui, options, task, model.context_window);
     pi98::UsageStats* stats = ui || options.usage ? &conversation.stats : 0;
     const std::string reply = pi98::run_turn(model, task, access, automatic, &active,
                                              options.stream, output, stats);
+    output.retain_draft();
     if (ui)
         conversation.note_answer(reply);
-    if (!options.stream) {
+    if (ui && options.compact_display) {
+        ui->reply_preview(reply, options.render);
+    } else if (!options.stream) {
         output.delta(reply);
         output.end_message();
     }
@@ -336,10 +341,22 @@ void chat(pi98::Model model, const std::string& dir, bool project_skills,
                     std::cout << access->details[i] << '\n';
             continue;
         }
-        if (line == "/render" || line == "/render on" || line == "/render off") {
-            if (line != "/render")
-                options.render = line == "/render on";
-            std::cout << "Reply highlighting: " << (options.render && ui.color() ? "on" : "off") << '\n';
+        if (command == "/render") {
+            if (line == "/render last") {
+                ui.expand_reply();
+                continue;
+            }
+            if (line == "/render on" || line == "/render off") options.render = line == "/render on";
+            else if (line == "/render compact") options.compact_display = true;
+            else if (line == "/render full") {
+                options.compact_display = false;
+                ui.clear_preview();
+            } else if (line != "/render") {
+                ui.error("Usage: /render [on|off|compact|full|last]");
+                continue;
+            }
+            std::cout << "Reply highlighting: " << (options.render && ui.color() ? "on" : "off")
+                      << " | display: " << (options.compact_display ? "compact" : "full") << '\n';
             continue;
         }
         if (command == "/tasks") {

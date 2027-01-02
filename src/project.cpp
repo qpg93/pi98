@@ -270,9 +270,17 @@ std::string branch_label()
     return "";
 }
 
-bool Project::complete_reference(std::string& draft, std::string& hint) const
+static std::string mention(const std::string& path, bool quoted)
 {
-    std::size_t start = draft.rfind('@');
+    const bool quote = quoted || path.find(' ') != std::string::npos || path.find("#L") != std::string::npos || literal_at(path, 0);
+    const bool file = !path.empty() && path[path.size() - 1] != '/';
+    return (quote ? "@\"" : "@") + path + (file && quote ? "\"" : "");
+}
+
+bool Project::complete_reference(std::string& draft, std::string& hint, std::size_t& start,
+                                 std::vector<std::string>& choices) const
+{
+    start = draft.rfind('@');
     while (start != std::string::npos && start && !space(draft[start - 1]))
         start = draft.rfind('@', start - 1);
     if (start == std::string::npos || literal_at(draft, start + 1))
@@ -338,8 +346,10 @@ bool Project::complete_reference(std::string& draft, std::string& hint) const
         }
         if (matches.size() > 1) {
             hint = "Fuzzy: ";
-            for (std::size_t i = 0; i < matches.size() && i < 8; ++i)
-                hint += preview_line(matches[i]) + "  ";
+            for (std::size_t i = 0; i < matches.size(); ++i) {
+                choices.push_back(mention(matches[i], quoted));
+                if (i < 8) hint += preview_line(matches[i]) + "  ";
+            }
             return true;
         }
         if (matches.size() == 1)
@@ -354,11 +364,13 @@ bool Project::complete_reference(std::string& draft, std::string& hint) const
         while (!prefix.empty() && (static_cast<unsigned char>(matches.front()[prefix.size()]) & 0xc0) == 0x80);
     }
     hint.clear();
-    for (std::size_t i = 0; i < matches.size() && i < 8; ++i)
-        hint += preview_line(matches[i]) + "  ";
-    const bool quote = quoted || prefix.find(' ') != std::string::npos || (parent + prefix).find("#L") != std::string::npos;
-    const bool file = matches.size() == 1 && prefix[prefix.size() - 1] != '/';
-    const std::string replacement = (quote ? "@\"" : "@") + parent + prefix + (file && quote ? "\"" : "");
+    for (std::size_t i = 0; i < matches.size(); ++i) {
+        if (matches.size() > 1) choices.push_back(mention(parent + matches[i], quoted));
+        if (i < 8) hint += preview_line(matches[i]) + "  ";
+    }
+    std::string replacement = mention(parent + prefix, quoted);
+    if (matches.size() > 1 && replacement[replacement.size() - 1] == '"' && replacement.size() > 2)
+        replacement.erase(replacement.size() - 1);
     if (start + replacement.size() <= text_limit)
         draft.replace(start, std::string::npos, replacement);
     return true;

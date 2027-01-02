@@ -92,6 +92,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Inline editor:** Ctrl-R searches in-memory history; Enter selects without sending. Move between lines or words, cycle completions with Tab and Shift-Tab, and toggle large pasted text with Ctrl-P. Unsubmitted input returns after a successful reply. Optional `/render compact` previews completed answers and `/render last` expands the folded reply locally. Approval prompts are never folded.
+
           **Legacy input and transport:** Avoid the automatic curl Expect wait. Plain interactive lines at the ambiguous Linux 4,095-byte boundary or longer are refused. Unknown slash commands stay local. RTL event controls and fenced code are not file references; use `@@name` for a literal mention.
 
           **Large files and diagnostics:** Attach exact lines from large files with `@sim.log#L150000-L150030` (64 KiB selected text). Optional `grep` context sends adjacent lines as shown in the approval. `/log tail 100` and `/log around 15320 10` inspect retained output. `/errors` keeps up to 50 local diagnostic previews per log, including from the omitted middle. No automatic diagnostic submission.

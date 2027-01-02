@@ -11,7 +11,7 @@ import threading
 import time
 from test_model import Terminal, saved_json
 from test_stream import Server, Endpoint, event, delta
-from test_terminal import Chat, END
+from test_terminal import Chat, END, editor_keys
 
 
 class Upload(Endpoint):
@@ -91,6 +91,7 @@ def main():
             'api': 'openai-completions', 'models': [{'id': 'demo'}],
             'baseUrl': 'http://127.0.0.1:%d/v1' % server.server_port}}})
         exercise(os.path.abspath(sys.argv[1]), root, server)
+        editor_keys(os.path.abspath(sys.argv[1]), root, server)
     finally:
         server.shutdown()
         server.server_close()

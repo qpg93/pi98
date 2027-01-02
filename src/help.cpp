@@ -118,6 +118,8 @@ void Terminal::help() const
     h.item("/export new-file.md", "Review and save plaintext Markdown in a new workspace file. Includes original prompts, answers, title and summary. Requires sessions and writable tool mode.");
     h.item("/model [provider] [id]", "List models or select one. Changing the provider, endpoint or headers clears the conversation.");
     h.item("/render [on|off]", "Check or change reply highlighting in a color terminal.");
+    h.item("/render compact|full", "Preview completed answers (12 lines or 2048 bytes), or restore full output (default). No change to approvals, context or billing.");
+    h.item("/render last", "Display the most recent folded answer locally before another answer or reset. May reveal sensitive text.");
     h.item("/thinking [on|off]", "Check or change the display of provider reasoning.");
     h.item("/context", "Estimate tokens by source in current or paused history. No network request; not billing data.");
     h.item("/usage", "Show current or last task budgets, attempts and calls, plus reported session token counts. ~ includes local estimates.");
@@ -128,7 +130,7 @@ void Terminal::help() const
     h.item("/continue", "Resume with completed results. Increasing a request or token budget requires approval. After a tool limit stop, request text only.");
     h.item("/discard", "Forget a paused task without undoing completed actions.");
     if (enabled_) {
-        h.item("During a reply: Enter", "Send a correction. Skip pending tools or follow up after a final answer.");
+        h.item("During a reply: Enter", "Send a correction. Skip pending tools or follow up after a final answer. Unsubmitted text returns to the editor after a successful reply.");
         h.item("Alt-Enter or /queue TEXT", "Queue a follow-up to run after the task completes.");
         h.item("Esc or /pause", "Pause an active model request. Ctrl-C cancels instead.");
     }
@@ -171,8 +173,10 @@ void Terminal::help() const
     if (enabled_) {
         h.section("Editor keys");
         h.paragraph("Ctrl-O: toggle the resource guide without losing the draft", 2);
-        h.paragraph("Enter: send | Ctrl-J: newline | Tab: complete | Up/Down: history", 2);
-        h.paragraph("Left/Right: move | Home/End: jump | Ctrl-U/K: erase before/after cursor", 2);
+        h.paragraph("Enter: send | Ctrl-J: newline | Up/Down: lines, then history", 2);
+        h.paragraph("Tab: complete or cycle | Shift-Tab: reverse | Ctrl-P: expand/fold large paste", 2);
+        h.paragraph("Ctrl-R: search history, repeat for older | Enter: select | Ctrl-G: cancel", 2);
+        h.paragraph("Left/Right: character | Ctrl-Left/Right: word | Home/End: jump | Ctrl-U/K: erase before/after cursor", 2);
         h.paragraph("Ctrl-C: clear draft or cancel reply | Ctrl-D: exit if empty", 2);
     }
 }

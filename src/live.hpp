@@ -47,6 +47,7 @@ public:
     void clear();
     void track(const std::string& text, bool displayed = true);
     void finish();
+    const std::string& draft() const { return draft_.text(); }
 private:
     Live(const Live&);
     Live& operator=(const Live&);
