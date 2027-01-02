@@ -92,6 +92,8 @@ jobs:
           cd release-assets
           sha256sum -c SHA256SUMS
           cat > "$RUNNER_TEMP/pi98-release.md" <<'NOTES'
+          **Large simulation logs:** Literal `grep` on a single file now streams up to 16 MiB by default. `scanMiB` can raise this to 4096 with separate approval on every larger scan; recursive and regex limits do not change. `/errors` prioritizes fatal events, groups exact repeats and skips zero UVM totals. `/errors send [LINE]` and `/log send around LINE N` require review before sending a potentially billable text-only excerpt.
+
           **Inline editor:** Ctrl-R searches in-memory history; Enter selects without sending. Move between lines or words, cycle completions with Tab and Shift-Tab, and toggle large pasted text with Ctrl-P. Unsubmitted input returns after a successful reply. Optional `/render compact` previews completed answers and `/render last` expands the folded reply locally. Approval prompts are never folded.
 
           **Legacy input and transport:** Avoid the automatic curl Expect wait. Plain interactive lines at the ambiguous Linux 4,095-byte boundary or longer are refused. Unknown slash commands stay local. RTL event controls and fenced code are not file references; use `@@name` for a literal mention.

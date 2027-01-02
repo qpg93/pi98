@@ -94,6 +94,7 @@ array advertise(const Skills* automatic, std::set<std::string>& offered, bool re
     toggle["type"] = value("boolean");
     search_options["regex"] = search_options["ignoreCase"] = value(toggle);
     search_options["context"] = integer_property("Also send this many adjacent lines on each side (omit for none)", 10);
+    search_options["scanMiB"] = integer_property("Single literal file search only: MiB ceiling (default 16; larger requires separate approval). Recursive or regex skips files over 1 MiB.", 4096);
     tools.push_back(schema("grep", "Search UTF-8 files recursively. Default case-sensitive literal; set regex for extended regex (no counted repeats or backreferences), ignoreCase to fold case. Returns path:line:text.",
                            "pattern", 0, 0, search_options));
     if (!access.read_only) {

@@ -79,6 +79,52 @@ def exercise(binary, root, server):
           (len(server.uploads), max(item[1] for item in server.uploads)))
 
 
+def diagnostics(binary, root, server):
+    approve = b'Approve this action? [y/N]: '
+    for mode in ('--stream', '--no-stream'):
+        app = Terminal(binary, root, root, flags=('--plain', mode, '--no-session'))
+        try:
+            app.expect(app.prompt)
+            before = len(server.requests)
+            cmd = (r"printf ' UVM_ERROR : 0\r\nUVM_FATAL :    0\n'; "
+                   r"for n in {1..60}; do echo 'UVM_ERROR duplicate'; done; "
+                   r"printf 'xmelab: *E,CUVMUR instance\nERROR: [Synth 8-439] module\nUVM_FATAL @sample\033[2J\n'; "
+                   r"for n in {1..55}; do echo Error: warning-$n; done")
+            app.send('/build start ' + cmd)
+            app.expect(approve)
+            app.command('y')
+            for _ in range(100):
+                if b'Build log #' in app.command('/build'):
+                    break
+                time.sleep(0.05)
+            lines = app.command('/errors')
+            assert b' : 0' not in lines and b' :    0' not in lines
+            assert lines.index(b'#1:65 | UVM_FATAL') < lines.index(b'#1:3 | UVM_ERROR duplicate [x60]')
+            assert b'*E,CUVMUR' in lines and b'ERROR: [Synth' in lines and b'More diagnostics' in lines
+            assert b'No matching' in app.command('/errors send 2')
+            assert b'Usage:' in app.command('/errors send bad')
+            app.send('/errors send')
+            preview = app.expect(approve)
+            assert b'[x60]' in preview and b'UVM_FATAL' in preview and b'\x1b[2J' not in preview
+            app.command('n')
+            assert len(server.requests) == before
+            app.send('/errors #1 send 65')
+            preview = app.expect(approve)
+            assert b'@sample\\x1b[2J' in preview and b'duplicate' not in preview
+            assert b'Done.' in app.command('y')
+            req = server.requests[-1]
+            text = req['messages'][-1]['content']
+            assert 'tools' not in req and '#1:65 | UVM_FATAL @sample' in text and 'ATTACHED' not in text
+            assert 'duplicate' not in text and text.encode().replace(b'\n', b'\r\n') in preview
+            app.send('/log #1 send around 64 1')
+            preview = app.expect(approve)
+            assert b'#1:63 |' in preview and b'#1:65 |' in preview and b'#1:66 |' not in preview
+            assert b'Done.' in app.command('y')
+            assert 'tools' not in server.requests[-1] and len(server.requests) == before + 2
+        finally:
+            app.close()
+
+
 def main():
     root = tempfile.mkdtemp(prefix='pi98-legacy-input-')
     server = Server(('127.0.0.1', 0), Upload)
@@ -92,6 +138,7 @@ def main():
             'baseUrl': 'http://127.0.0.1:%d/v1' % server.server_port}}})
         exercise(os.path.abspath(sys.argv[1]), root, server)
         editor_keys(os.path.abspath(sys.argv[1]), root, server)
+        diagnostics(os.path.abspath(sys.argv[1]), root, server)
     finally:
         server.shutdown()
         server.server_close()

@@ -219,8 +219,8 @@ void Editor::complete(bool previous)
     static const char* const commands[] = {"/help", "/startup", "/model", "/tools", "/skills", "/skill:", "/clear", "/quit",
                                            "/thinking", "/usage", "/context", "/compact", "/new", "/resume", "/sessions", "/rename",
                                            "/fork", "/export", "/undo", "/diff", "/checkpoint", "/restore", "/git", "/tasks", "/continue", "/discard",
-                                           "/render", "/render compact", "/render full", "/render last", "/details", "/changes", "/changes send", "/log", "/log list", "/log find", "/log tail", "/log around", "/log send", "/log clear",
-                                           "/errors", "/build", "/build start", "/build cancel", "/permissions", "/permissions normal",
+                                           "/render", "/render compact", "/render full", "/render last", "/details", "/changes", "/changes send", "/log", "/log list", "/log find", "/log tail", "/log around", "/log send", "/log send around", "/log clear",
+                                           "/errors", "/errors send", "/build", "/build start", "/build cancel", "/permissions", "/permissions normal",
                                            "/permissions reset", "/permissions read-only", "/permissions allow-read ", "/permissions allow-reads",
                                            "/permissions trust pwd", "/permissions trust date -u", "/permissions trust uname -s"};
     if (project_ && project_->mentions && cursor_ == text_.size()) {

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <deque>
 #include <dirent.h>
 #include <iostream>
 #include <regex.h>
@@ -144,7 +145,7 @@ std::string pattern(const picojson::object& args, const char* key, bool basename
 }
 
 struct Query {
-    explicit Query(const std::string& name) : tool(name), limit(200), offset(1), context(0), regex(false), fold(false) {}
+    explicit Query(const std::string& name) : tool(name), limit(200), offset(1), context(0), scan_mib(0), regex(false), fold(false) {}
     void parse(const picojson::object& args)
     {
         if (tool != "ls")
@@ -161,6 +162,8 @@ struct Query {
                 include = pattern(args, "include", true);
             else if (key == "excludeDir")
                 exclude = pattern(args, "excludeDir", true);
+            else if (tool == "grep" && key == "scanMiB")
+                scan_mib = number(i->second, 4096);
             else if (tool == "grep" && key == "context")
                 context = number(i->second, 10);
             else if (tool == "grep" && (key == "regex" || key == "ignoreCase") && i->second.is<bool>())
@@ -170,7 +173,7 @@ struct Query {
         }
     }
     std::string tool, needle, include, exclude;
-    std::size_t limit, offset, context;
+    std::size_t limit, offset, context, scan_mib;
     bool regex, fold;
 };
 
@@ -202,6 +205,71 @@ private:
     Expression& operator=(const Expression&);
     bool active_;
     regex_t compiled_;
+};
+
+// A literal match may straddle input blocks. Keep the first hit, enough
+// neighbors for a UTF-8 excerpt, or a suffix for the next comparison.
+struct Line {
+    Line() : hit(std::string::npos), prefix(false), suffix(false) {}
+    std::string text;
+    std::size_t hit;
+    bool prefix, suffix;
+
+    void append(const char* data, std::size_t size, const std::string& needle, bool fold)
+    {
+        if (!size) return;
+        if (hit != std::string::npos && text.size() >= max_output && text.size() - hit >= 1024) {
+            suffix = true;
+            return;
+        }
+        const std::size_t start = text.size() >= needle.size() ? text.size() - needle.size() + 1 : 0;
+        text.append(data, size);
+        if (hit != std::string::npos) return;
+        if (fold) {
+            hit = lower_ascii(text.substr(start)).find(needle);
+            if (hit != std::string::npos) hit += start;
+        } else {
+            hit = text.find(needle, start);
+        }
+        if (hit == std::string::npos && text.size() > max_output) {
+            std::size_t keep = text.size() - 384 - needle.size();
+            while (keep && (static_cast<unsigned char>(text[keep]) & 0xc0) == 0x80) --keep;
+            text.erase(0, keep);
+            prefix = true;
+        }
+    }
+};
+
+// Validate complete scalars before using a block, including bytes beyond
+// the result page. A binary tail must invalidate earlier tentative matches.
+void read_chunk(int fd, off_t& remaining, std::string& carry, std::string& block)
+{
+    char bytes[65536];
+    const std::size_t want = static_cast<std::size_t>(std::min<off_t>(remaining, sizeof(bytes)));
+    ssize_t n;
+    do {
+        check_cancelled();
+        n = read(fd, bytes, want);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0) throw std::runtime_error("Could not read complete search file");
+    remaining -= n;
+    block = carry;
+    carry.clear();
+    block.append(bytes, static_cast<std::size_t>(n));
+    if (remaining && static_cast<unsigned char>(block[block.size() - 1]) >= 128) {
+        std::size_t cut = block.size() - 1;
+        while (cut && (static_cast<unsigned char>(block[cut]) & 0xc0) == 0x80) --cut;
+        if (block.size() - cut > 4) throw std::runtime_error("Invalid UTF-8 in search file");
+        carry = block.substr(cut);
+        block.resize(cut);
+    }
+    validate_text(block, sizeof(bytes) + 4);
+}
+
+struct Nearby {
+    Nearby() : number(0) {}
+    std::size_t number;
+    std::string match, neighbor;
 };
 
 class Search {
@@ -248,7 +316,7 @@ public:
             if (parent.get() >= 0 && fstatat(parent.get(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 &&
                 S_ISREG(info.st_mode) && info.st_nlink == 1) {
                 if (included(name))
-                    grep_file(parent.get(), name, path, info);
+                    grep_file(parent.get(), name, path, info, !q_.regex);
                 return;
             }
         }
@@ -297,27 +365,33 @@ private:
         ++count_;
     }
 
-    // One block counts as one match for both limit and offset. Adjacent
-    // lines are never taken from another file or charged as extra matches.
-    std::string block(const std::string& path, const std::string& text, std::size_t line,
-                      std::size_t at, std::size_t length, std::size_t hit) const
+    std::string match_row(const std::string& path, const std::string& text, std::size_t line,
+                          std::size_t at, std::size_t length, std::size_t hit,
+                          bool prefix = false, bool suffix = false) const
     {
         std::ostringstream row;
         row << path << ':' << line << ':';
-        if (!q_.regex && length + path.size() + 64 >= max_output) {
+        if (!q_.regex && (prefix || suffix || length + path.size() + 64 >= max_output)) {
             std::size_t first = hit - at > 384 ? hit - 384 : at;
             std::size_t end = std::min(at + length, first + 1024);
             while ((static_cast<unsigned char>(text[first]) & 0xc0) == 0x80)
                 ++first;
             while (end < at + length && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
                 --end;
-            row << "[long line truncated] " << (first > at ? "..." : "") << text.substr(first, end - first)
-                << (end < at + length ? "..." : "");
+            row << "[long line truncated] " << (prefix || first > at ? "..." : "") << text.substr(first, end - first)
+                << (suffix || end < at + length ? "..." : "");
         } else {
             row << text.substr(at, length);
         }
-        if (!q_.context)
-            return row.str();
+        return row.str();
+    }
+
+    // A context block counts as one match for both limit and offset.
+    std::string block(const std::string& path, const std::string& text, std::size_t line,
+                      std::size_t at, std::size_t length, std::size_t hit) const
+    {
+        const std::string row = match_row(path, text, line, at, length, hit);
+        if (!q_.context) return row;
         std::size_t start = at, n = line;
         while (start && line - n < q_.context) {
             start = start == 1 ? 0 : text.rfind('\n', start - 2) + 1;
@@ -328,7 +402,7 @@ private:
             const std::size_t end = text.find('\n', start);
             const std::size_t size = (end == std::string::npos ? text.size() : end) - start;
             if (n == line)
-                out << row.str();
+                out << row;
             else
                 out << "  " << n << "- " << (size > 1024 ? "[long context line omitted]" : text.substr(start, size));
             if (end == std::string::npos || end + 1 == text.size() || n == line + q_.context)
@@ -337,11 +411,91 @@ private:
             start = end + 1;
         }
         const std::string result = out.str();
-        return result.size() < max_output ? result : row.str() + "\n[Context omitted: block too large]";
+        return result.size() < max_output ? result : row + "\n[Context omitted: block too large]";
     }
 
-    void grep_file(int dir, const std::string& name, const std::string& path, const struct stat& info)
+    // Delay publication until the requested following lines are available.
+    // At most 21 rows are live; empty sentinels stand for either file edge.
+    void slide(std::deque<Nearby>& window, const Nearby& entry)
     {
+        window.push_back(entry);
+        if (window.size() <= 2 * q_.context) return;
+        const std::string& match = window[q_.context].match;
+        if (!match.empty()) {
+            // Format line numbers only for blocks that can reach the page.
+            if (seen_ + 1 < q_.offset) ++seen_;
+            else {
+                std::ostringstream out;
+                bool first = true;
+                for (std::size_t i = 0; i < window.size(); ++i) {
+                    if (!window[i].number) continue;
+                    if (!first) out << '\n';
+                    first = false;
+                    if (i == q_.context) out << match;
+                    else out << "  " << window[i].number << "- " << window[i].neighbor;
+                }
+                const std::string row = out.str();
+                add(row.size() < max_output ? row : match + "\n[Context omitted: block too large]");
+            }
+        }
+        window.pop_front();
+    }
+
+    void grep_large(int fd, const std::string& path, const struct stat& current)
+    {
+        off_t remaining = current.st_size;
+        std::string carry, data;
+        std::deque<Nearby> window(q_.context);
+        Line line;
+        std::size_t number = 0;
+        while (remaining) {
+            read_chunk(fd, remaining, carry, data);
+            for (std::size_t at = 0; !stopped_ && at < data.size();) {
+                const std::size_t end = data.find('\n', at);
+                line.append(data.data() + at, (end == std::string::npos ? data.size() : end) - at, needle_, q_.fold);
+                if (end == std::string::npos && remaining) break;
+                if (++number > read_range_max) throw std::runtime_error("Too many lines in search file");
+                if (q_.context || line.hit != std::string::npos) {
+                    Nearby entry;
+                    if (line.hit != std::string::npos)
+                        entry.match = match_row(path, line.text, number, 0, line.text.size(), line.hit, line.prefix, line.suffix);
+                    if (q_.context) {
+                        entry.number = number;
+                        if (line.prefix || line.suffix || line.text.size() > 1024)
+                            entry.neighbor = "[long context line omitted]";
+                        else entry.neighbor = line.text;
+                        slide(window, entry);
+                    } else add(entry.match);
+                }
+                line.text.clear();
+                line.hit = std::string::npos;
+                line.prefix = line.suffix = false;
+                if (end == std::string::npos) break;
+                at = end + 1;
+            }
+        }
+        for (std::size_t i = 0; !stopped_ && i < q_.context; ++i) slide(window, Nearby());
+        struct stat after;
+        if (fstat(fd, &after) || !same_read_version(current, after))
+            throw std::runtime_error("File changed during search; partial results discarded");
+    }
+
+    void grep_file(int dir, const std::string& name, const std::string& path, const struct stat& info, bool literal_file = false)
+    {
+        if (literal_file && info.st_size > static_cast<off_t>(max_file)) {
+            const std::size_t limit = q_.scan_mib ? q_.scan_mib : 16;
+            if (info.st_size > static_cast<off_t>(limit) * static_cast<off_t>(max_file)) {
+                std::ostringstream error;
+                error << "File exceeds " << limit << " MiB search limit; request scanMiB up to 4096 for one literal file or use read";
+                throw std::runtime_error(error.str());
+            }
+            Fd fd(openat(dir, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+            struct stat current;
+            if (fd.get() < 0 || fstat(fd.get(), &current) || !same_read_version(info, current))
+                throw std::runtime_error("Search file unavailable or changed");
+            grep_large(fd.get(), path, current);
+            return;
+        }
         if (info.st_size < 0 || info.st_size > static_cast<off_t>(max_file)) {
             ++skipped_;
             return;
@@ -559,12 +713,15 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
         if (path[0] == '.' || path.find("/.") != std::string::npos)
             throw std::runtime_error("Search excludes hidden paths");
     }
+    const bool file = name == "grep" && path != "." && read_target_file(path);
+    if (query.scan_mib && (!file || query.regex))
+        throw std::runtime_error("scanMiB requires a single file and a literal grep pattern");
     Search search(query, activity.access.project);
     activity.subject = path;
     std::ostringstream notice;
     notice << name << " " << preview_line(path);
     if (name != "ls")
-        notice << " recursively for " << preview_line(query.needle);
+        notice << (file ? " for " : " recursively for ") << preview_line(query.needle);
     if (query.regex) notice << " (extended regex)";
     if (query.fold) notice << " (ignore case)";
     if (!query.include.empty()) notice << " include " << preview_line(query.include);
@@ -576,8 +733,11 @@ std::string search_tool(const std::string& name, const picojson::object& args, T
         notice << " plus up to " << query.context << " surrounding line" << (query.context == 1 ? "" : "s")
                << " on each side per match";
     notice << " to the model (non-hidden only).";
-    const bool file = name == "grep" && path != "." && read_target_file(path);
-    if (!activity.confirm(notice.str(), path, file))
+    if (file && !query.regex)
+        notice << " Scan up to " << (query.scan_mib ? query.scan_mib : 16) << " MiB in this file.";
+    // Costly scans always need one explicit approval, even under a read grant.
+    if (query.scan_mib > 16) notice << " Large scan: separate approval required.";
+    if (!activity.confirm(notice.str(), query.scan_mib > 16 ? "" : path, file))
         return "Denied by user; no search results were sent.";
     const SearchInterrupt signals;
     std::cerr << "[running] " << name << " | Ctrl-C cancels the task.\n";

@@ -1,6 +1,7 @@
 """Task completion regressions with a local gateway and isolated terminal."""
 
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -283,6 +284,63 @@ def nearby(f):
         t.close()
 
 
+def large_search(f):
+    root = f.work / 'reports'
+    root.mkdir()
+    trace = root / 'trace'
+    # The first literal, and a scalar in the next long line, cross 64 KiB blocks.
+    data = b'A' * 65533 + b'Marker\nprior\nMARKER short\r\nnext\n'
+    data += b'p' * (131071 - len(data)) + '\u754c'.encode() + b'p' * 1200000 + b'Marker\nend'
+    trace.write_bytes(data)
+    (root / 'binary').write_bytes(data + b'\0')
+    (root / 'linked').symlink_to(trace)
+    path = 'reports/trace'
+    args = {'path': path, 'pattern': 'marker', 'ignoreCase': True, 'context': 1, 'limit': 1}
+    f.server.cases['find events'] = [[('grep', dict(args, offset=i)) for i in (1, 2, 3)]]
+    f.server.cases['invalid scans'] = [[('grep', dict(args, **extra)) for extra in (
+        {'path': 'reports/binary'}, {'path': 'reports/linked'}, {'scanMiB': 0}, {'scanMiB': 4097},
+        {'scanMiB': 1}, {'scanMiB': 5, 'path': 'reports'}, {'scanMiB': 5, 'regex': True})]]
+    big = root / 'big.log'
+    with big.open('wb') as out:
+        for _ in range(17):
+            out.write((b'p' * 127 + b'\n') * 8192)
+        out.write(b'DEEP marker\n')
+    large = {'path': 'reports/big.log', 'pattern': 'DEEP', 'scanMiB': 18}
+    f.tool('scan deep', 'grep', **large)
+    f.tool('default cap', 'grep', path='reports/big.log', pattern='DEEP')
+    f.server.cases['cancel deep'] = [[('grep', large), ('write', {'path': 'never-deep', 'content': 'no'})]]
+    for mode in ('--stream', '--no-stream'):
+        t = f.chat(mode, '--no-session', '--no-auto-compact')
+        try:
+            t.send('find events')
+            assert b'Scan up to 16 MiB' in t.expect(APPROVE)
+            assert b'Finished.' in t.command('a')
+            a, b, c = results(f.server, 3)
+            assert 'trace:1:[long line truncated]' in a and 'Marker' in a and '  2- prior' in a and 'next offset: 2' in a
+            assert '  2- prior\nreports/trace:3:MARKER short\r\n  4- next' in b and 'next offset: 3' in b
+            assert 'trace:5:[long line truncated]' in c and 'Marker' in c and '  6- end' in c and 'next offset' not in c
+            t.command('invalid scans')
+            assert all(row.startswith('Error:') and 'Marker' not in row for row in results(f.server, 7))
+            t.command('default cap')
+            assert 'exceeds 16 MiB' in f.result()
+            t.send('scan deep')
+            assert b'18 MiB' in t.expect(APPROVE)
+            t.command('n')
+            assert f.result().startswith('Denied')
+            approved(t, 'scan deep', b'separate approval')
+            assert f.result().startswith('reports/big.log:139265:DEEP marker')
+            before = len(f.server.requests)
+            t.send('cancel deep')
+            t.expect(APPROVE)
+            t.send('y')
+            t.expect(b'[running] grep')
+            os.kill(t.child.pid, signal.SIGINT)
+            assert b'Search interrupted' in t.expect(t.prompt)
+            assert len(f.server.requests) == before + 1 and not (f.work / 'never-deep').exists()
+        finally:
+            t.close()
+
+
 def long_logs(f):
     command = (r"printf 'start\n%0200000d\n' 1; printf 'part.cpp:42:3: error: middle-only\033[2J\n' ; "
                r"printf '%0200000d\nnear\nlast\n' 2; exit 2")
@@ -307,7 +365,7 @@ def long_logs(f):
         assert 'middle-only' not in f.result() and b'#2:3 | part.cpp' in t.command('/errors')
         assert b'#1:6 | last' in t.command('/log #1 tail 1')
         before = len(f.server.requests)
-        noisy = r"for i in {1..65}; do echo 'a.cpp:3: warning: noise'; done; printf 'UVM_ERROR synthetic'"
+        noisy = r"for i in {1..65}; do echo a.cpp:3: warning: noise-$i; done; printf 'UVM_ERROR synthetic'"
         approved(t, '/build start ' + noisy, b'printf')
         wait_build(t)
         out = t.command('/errors')
@@ -334,6 +392,7 @@ def main():
             reversals(f)
             file_ranges(f)
             nearby(f)
+            large_search(f)
             long_logs(f)
         finally:
             f.close()

@@ -151,10 +151,12 @@ void Terminal::help() const
     h.item("/build [cancel]", "Check status and collect completed output, or cancel the command group. Changing permissions or leaving the chat stops the build.");
     h.item("/log [#ID] [page]", "Show a local Bash or build log in 8 KiB pages. Defaults to the latest collected log, page one. Ctrl-C cancels foreground Bash and its task.");
     h.item("/log list, /log clear", "List or forget four local logs (256 KiB plus diagnostic previews each). Clearing does not stop a build.");
-    h.item("/errors [#ID]", "Show up to 50 local diagnostics, including errors captured before truncation. Never opens paths from a log.");
+    h.item("/errors [#ID]", "Show up to 50 local diagnostics, fatal first. [xN] groups identical lines. No path is opened or text sent.");
+    h.item("/errors [#ID] send [LINE]", "Review all retained diagnostics or one original output line before sending with history for a text-only answer. May be billed.");
     h.item("/log [#ID] tail N", "Show previews of the last N lines locally (1-100). No model request.");
     h.item("/log [#ID] around LINE N", "Show retained lines near an original output line, with 1-20 on each side. Omitted lines cannot be restored.");
     h.item("/log [#ID] find TEXT", "Search locally for a case-sensitive literal. Results may contain secrets.");
+    h.item("/log [#ID] send around LINE N", "Review retained context before a text-only request with history. May be billed. Omitted lines cannot be recovered.");
     h.item("/log [#ID] send PAGE", "Review one page before sending it with chat history for a text-only answer. May be billed. Answers and summaries can quote the page.");
     h.item("/changes", "List the last 64 successful file changes in this chat. Local only; not a Git or shell history.");
     h.item("/changes send", "Review retained undo and restore events before a text-only request with chat history. Sends paths, not new file contents. May be billed.");

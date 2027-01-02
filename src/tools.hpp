@@ -28,9 +28,14 @@ public:
     std::size_t row() const { return row_; }
     std::string finish();
 private:
+    struct Entry {
+        Entry(const std::string& line, std::size_t number) : text(line), row(number), count(1) {}
+        std::string text;
+        std::size_t row, count;
+    };
     void capture_line();
     std::string pending_;
-    std::vector<std::string> errors_, locations_;
+    std::vector<Entry> fatal_, errors_, locations_;
     std::size_t row_;
     bool omitted_;
 };

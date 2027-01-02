@@ -89,7 +89,11 @@ def check_search(binary, root, config, server, flags):
         assert b'Finished.' in terminal.command('limits')
         limited, huge, binary_data, long_line, no_shell, root_listing = results(server, 6)
         assert limited.startswith('src/a.cpp\n') and 'truncated' in limited and 'b.cpp' not in limited
-        assert 'skipped' in huge and 'skipped' in binary_data and 'truncated' in long_line
+        assert 'huge:1:[long line truncated]' in huge and 'skipped' in binary_data and 'truncated' in long_line
+        assert b'Finished.' in terminal.command('large')
+        large, recursive, regex = results(server, 3)
+        assert 'large.log:3:UVM_ERROR' in large and '  2- before' in large and '  4- after' in large
+        assert 'UVM_ERROR' not in recursive and 'skipped' in recursive and 'skipped' in regex
         assert no_shell == '[0 matches]' and not os.path.exists(os.path.join(root, 'unwanted'))
         assert 'src/' in root_listing and 'escape' not in root_listing
         assert 'OUTSIDE' not in json.dumps(server.requests) and 'HIDDEN' not in json.dumps(server.requests)
@@ -156,6 +160,9 @@ def main():
         'limits': [[('find', {'pattern': '*.cpp', 'limit': 1}), ('grep', {'path': 'huge', 'pattern': 'x'}),
                     ('grep', {'path': 'binary', 'pattern': 'x'}), ('grep', {'path': 'long', 'pattern': 'x'}),
                     ('grep', {'path': 'src', 'pattern': '$(touch unwanted)'}), ('ls', {})]],
+        'large': [[('grep', {'path': 'large.log', 'pattern': 'uvm_error', 'ignoreCase': True, 'context': 1}),
+                   ('grep', {'path': '.', 'include': '*.log', 'pattern': 'UVM_ERROR'}),
+                   ('grep', {'path': 'large.log', 'regex': True, 'pattern': 'UVM_ERROR'})]],
         'nine': [[ls] * 9], 'over-budget': [[ls] * 8, [ls] * 2],
         'review': [[('ls', {}), ('edit', {'path': 'review.txt', 'oldText': 'before', 'newText': 'after\x1b[2J'}),
                     ('bash', {'command': 'touch unapproved'})]],
@@ -172,6 +179,7 @@ def main():
         for name, text in [('src/a.cpp', b'header\nPRIVATE_MATCH a.*b\n'), ('src/b.cpp', b'axxb\n'),
                            ('src/lib/c.cpp', b'header\n\na.*b a.*b'), ('src/.hidden/h.cpp', b'HIDDEN a.*b'),
                            ('../outside', b'OUTSIDE a.*b'), ('long', b'x' * 40000),
+                           ('large.log', b'x' * 1100000 + b'\nbefore\nUVM_ERROR\nafter'),
                            ('huge', b'x' * 1048577), ('binary', b'x\x00')]:
             with open(os.path.join(root, name), 'wb') as output:
                 output.write(text)
