@@ -464,5 +464,6 @@ The bundled [picojson](third_party/picojson/README.md) retains its own [BSD-2-Cl
 - [Engineering workflow roadmap, v0.14.1-v0.18](docs/2027-01-01T120553Z-engineering-workflow-plan.md)
 - [Reliability roadmap, v0.18.1-v0.20](docs/2027-01-01T124519Z-reliability-roadmap-plan.md)
 - [Engineering task completion, v0.20.1-v0.23 and candidates to v1.0](docs/2027-01-01T133625Z-task-completion-plan.md)
+- [Legacy engineering roadmap, v0.23.1-v0.25 and candidates to v1.0](docs/2027-01-02T002738Z-legacy-engineering-plan.md)
 
 See [AGENTS.md](AGENTS.md) for development guidelines.
